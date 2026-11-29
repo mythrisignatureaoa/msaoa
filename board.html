@@ -846,7 +846,11 @@ function allCon() {
     f.owners.forEach(function (o) { a.push({ f: f, k: 'own', name: o.name, rel: (f.owners.length > 1 && o.n > 1 ? 'Co-owner' : 'Owner') + (f.vm === o.n ? ' (Voting Member)' : ''), mob: o.wa || o.mob, gets: gets(f, String(o.n)) }); });
     if (f.tenant.name || f.tenant.mob) a.push({ f: f, k: 'ten', name: f.tenant.name || 'Tenant', rel: 'Tenant' + (f.tenant.lease ? ' · lease to ' + f.tenant.lease : ''), mob: f.tenant.mob, gets: gets(f, 'Tenant') });
     if (f.emerg.name || f.emerg.mob) a.push({ f: f, k: 'emg', name: f.emerg.name || 'Emergency contact', rel: 'Emergency contact' + (f.emerg.rel ? ' · ' + f.emerg.rel : ''), mob: f.emerg.mob, gets: 'Emergency alerts' });
-    f.res.forEach(function (r) { if (r.mob) a.push({ f: f, k: 'res', name: r.name, rel: 'Resident' + (r.rel ? ' · ' + r.rel : ''), mob: r.mob, gets: '—' }); });
+    var seen = {}, l10 = function (m) { return String(m || '').replace(/\D/g, '').slice(-10); }, nk = function (n) { return String(n || '').toLowerCase().replace(/[^a-z]/g, ''); };
+    f.owners.forEach(function (o) { seen[nk(o.name)] = 1; seen[l10(o.mob)] = 1; seen[l10(o.wa)] = 1; });
+    if (f.tenant.name || f.tenant.mob) { seen[nk(f.tenant.name)] = 1; seen[l10(f.tenant.mob)] = 1; }
+    delete seen[''];
+    f.res.forEach(function (r) { if (r.mob && !seen[nk(r.name)] && !seen[l10(r.mob)]) { seen[l10(r.mob)] = 1; a.push({ f: f, k: 'res', name: r.name, rel: 'Resident' + (r.rel ? ' · ' + r.rel : ''), mob: r.mob, gets: '—' }); } });
   });
   return a;
 }
@@ -872,6 +876,7 @@ function srResults() {
       if (SR.vt === 'car' && !/Car/.test(x.v.type)) return false;
       if (SR.vt === '2w' && !/2W/.test(x.v.type)) return false;
       if (!q) return !!SR.blk;
+      if (/^[ABC]-?\d{3}$/i.test(q)) return normReg(x.f.flat) === nq;
       return (nq && normReg(x.v.reg).indexOf(nq) >= 0) || (lq.length > 2 && (x.v.make + ' ' + x.v.user).toLowerCase().indexOf(lq) >= 0) || normReg(x.f.flat) === nq;
     });
     if (!q && !SR.blk) return '<p class="small">' + all.length + ' vehicles registered (' + all.filter(function (x) { return /Car/.test(x.v.type); }).length + ' cars, ' + all.filter(function (x) { return /2W/.test(x.v.type); }).length + ' two-wheelers). Type any part of the number (last 4 digits, state code or full plate), or choose a block to list all its vehicles.</p>';
@@ -888,6 +893,7 @@ function srResults() {
     if (!blkOk(c.f)) return false;
     if (SR.ct !== 'all' && c.k !== SR.ct) return false;
     if (!q) return !!SR.blk;
+    if (/^[ABC]-?\d{3}$/i.test(q)) return normReg(c.f.flat) === fq;
     return c.name.toLowerCase().indexOf(lq2) >= 0 || (dq.length >= 3 && String(c.mob).replace(/\D/g, '').indexOf(dq) >= 0) || normReg(c.f.flat) === fq;
   });
   if (!q && !SR.blk) return '<p class="small">' + cl.filter(function (c) { return c.k === 'own'; }).length + ' owners, ' + cl.filter(function (c) { return c.k === 'ten'; }).length + ' tenants and ' + cl.filter(function (c) { return c.k === 'emg'; }).length + ' emergency contacts on file. Type a name, part of a phone number or a flat number, or choose a block.</p>';
