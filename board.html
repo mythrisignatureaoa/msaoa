@@ -69,6 +69,17 @@
   .qmsg { white-space:pre-wrap; font-size:12px; background:#f6f7f9; border:1px solid var(--line); border-radius:8px; padding:8px; max-height:160px; overflow:auto; margin:8px 0; }
   .qbtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
   .qbtns .btn.wa { flex:1; font-size:16px; padding:12px; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; }
+  .tab { background:transparent; color:#d9dee8; border:0; border-radius:8px; padding:8px 12px; font-size:13px; cursor:pointer; }
+  .tab.on { background:var(--gold); color:var(--navy); font-weight:700; }
+  .adm { font-size:10px; background:#8a6516; color:#fff; padding:1px 5px; border-radius:4px; margin-left:3px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  .panel h2 { font-size:17px; margin:0 0 6px; }
+  .mgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin:10px 0; }
+  .mgrid label { display:flex; flex-direction:column; gap:5px; font-size:12px; font-weight:700; }
+  .mgrid input, .mgrid select { padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; font-weight:400; background:#fff; }
+  .role-a { background:#8a6516; color:#fff; } .role-b { background:#e8ecf4; color:var(--navy); }
+  .btn.danger { color:var(--red); border-color:#f1b8b2; } .btn.danger.sure { background:var(--red); color:#fff; border-color:var(--red); }
   @media (min-width:761px) { .qpanel { align-items:center; } .qbox { border-radius:14px; } }
   @media (max-width:760px) {
     thead { display:none; } table, tbody, tr, td { display:block; width:100%; }
@@ -80,6 +91,7 @@
 <body>
 <header>
   <div><h1>MYTHRI <i>Signature</i> · Board</h1><div class="sub">Flat &amp; Owner Details — who has filled, messages and printing</div></div>
+  <nav class="tabs" id="tabs" aria-label="Board sections"></nav>
   <div class="right"><span id="upd"></span><button class="btn" id="reload">↻ Refresh</button><button class="btn" id="logout">Log out</button></div>
 </header>
 <main id="app"><p>Loading…</p></main>
@@ -162,14 +174,14 @@ function gate(msg) {
   document.getElementById('code').onkeydown = function (e) { if (e.key === 'Enter') verify(); };
   document.getElementById('code').oninput = function (e) { var d = e.target.value.replace(/\D/g, '').slice(0, 6); if (d !== e.target.value) e.target.value = d; if (d.length === 6) verify(); };
 }
-function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
+function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
 
 function load() {
   if (!Q) Q = local('msaoa_q');
   app.innerHTML = '<p>Loading all flats…</p>';
   call({ action: 'list' }).then(function (res) {
     if (!res || !res.ok) return gate(res && res.error || 'Could not load');
-    DATA = res; document.getElementById('upd').textContent = res.email + ' · updated ' + res.updated; render();
+    DATA = res; document.getElementById('upd').textContent = res.email + ' · updated ' + res.updated; show();
     if (Q && Q.list) { Q.list = Q.list.filter(function (k) { return byFlat(k); }); qShow(); }
   }).catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<p>Could not reach the form service. <button class="btn" onclick="load()">Try again</button></p>'; });
 }
@@ -466,6 +478,112 @@ document.addEventListener('change', function (e) {
 document.addEventListener('input', function (e) {
   if (e.target.id === 'q') { filt.q = e.target.value; clearTimeout(window._qt); window._qt = setTimeout(renderList, 200); }
   if (e.target.id === 'fn') { var d = e.target.value.replace(/\D/g, '').slice(0, 3); if (d !== e.target.value) e.target.value = d; filt.fn = d; clearTimeout(window._qt); window._qt = setTimeout(renderList, 200); }
+});
+
+// ---------- views: Owner forms / Board members (Admin) ----------
+var VIEW = store('msaoa_view') || 'forms', MEM = null, MEDIT = null, MRM = '';
+function isAdmin() { return !!(DATA && DATA.me && /^admin$/i.test(DATA.me.role)); }
+function tabsHtml() {
+  var t = [['forms', 'Owner forms']];
+  if (isAdmin()) t.push(['members', 'Board members']);
+  return t.map(function (x) { return '<button class="tab' + (VIEW === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' + esc(x[1]) + (x[0] === 'members' ? '<span class="adm">Admin</span>' : '') + '</button>'; }).join('');
+}
+function renderTabs() { var n = document.getElementById('tabs'); if (n) n.innerHTML = DATA ? tabsHtml() : ''; }
+function show() {
+  if (VIEW === 'members' && !isAdmin()) VIEW = 'forms';
+  renderTabs();
+  if (VIEW === 'members') return loadMembers();
+  render();
+}
+function setView(v) { VIEW = v; store('msaoa_view', v); MEDIT = null; MRM = ''; show(); }
+function loadMembers() {
+  app.innerHTML = '<p>Loading Board members…</p>';
+  call({ action: 'members' }).then(function (res) {
+    if (!res.ok) { app.innerHTML = '<div class="panel">' + esc(res.error || 'Could not load the Board members') + '</div>'; return; }
+    MEM = res; renderMembers();
+  }).catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<p>Could not reach the form service. <button class="btn" data-view="members">Try again</button></p>'; });
+}
+function roleP(r) { return '<span class="pill ' + (/^admin$/i.test(r) ? 'role-a' : 'role-b') + '">' + (/^admin$/i.test(r) ? 'Admin' : 'Board') + '</span>'; }
+function renderMembers() {
+  var act = MEM.members.filter(function (m) { return !/^removed/i.test(m.status); });
+  var gone = MEM.members.filter(function (m) { return /^removed/i.test(m.status); });
+  var h = '<div class="panel"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between"><div><h2>Board members</h2><div class="small">Only Admins see this page. This list decides who can log in to the Board dashboard, and who appears in sign-offs.</div></div>' +
+    (MEDIT ? '' : '<button class="btn pri" id="madd">+ Add member</button>') + '</div></div>';
+  if (MEDIT) h += memberForm();
+  h += '<table><thead><tr><th>Name</th><th>Designation</th><th>Login email (code sent here)</th><th>Access</th><th>Last change</th><th></th></tr></thead><tbody>';
+  act.forEach(function (m) {
+    var me = DATA.me && DATA.me.email === m.email;
+    h += '<tr><td><span class="flat" style="font-size:14px">' + esc(m.name) + '</span>' + (me ? ' <span class="small">(you)</span>' : '') + '<div class="small">Flat ' + esc(m.flat) + '</div></td><td>' + esc(m.designation) + '</td><td>' + esc(m.email) + '</td><td>' + roleP(m.role) + '</td>' +
+      '<td class="small">' + esc(m.updated) + (m.by ? '<br>by ' + esc(m.by) : '') + '</td>' +
+      '<td><div class="acts"><button class="btn" data-medit="' + esc(m.email) + '">Edit</button><button class="btn danger' + (MRM === m.email ? ' sure' : '') + '" data-mrm="' + esc(m.email) + '">' + (MRM === m.email ? 'Tap again to remove' : 'Remove') + '</button></div></td></tr>';
+  });
+  h += '</tbody></table>';
+  if (gone.length) h += '<p class="small" style="margin-top:10px">Removed: ' + gone.map(function (m) { return esc(m.name) + ' (' + esc(m.designation) + ', ' + esc(m.updated) + ')'; }).join(' · ') + '</p>';
+  h += '<div class="panel" style="margin-top:14px"><h2>How access works</h2><ul class="small" style="margin:6px 0 0 18px;padding:0;line-height:1.7">' +
+    '<li>Adding a member lets them log in with a code sent to their email.</li><li>Removing a member signs them out at once and blocks login.</li>' +
+    '<li>At least one Admin must always remain.</li><li>Every change is recorded in the Log tab with who made it.</li></ul>' +
+    (MEM.log && MEM.log.length ? '<h2 style="margin-top:12px">Recent changes</h2><div class="small" style="line-height:1.7">' + MEM.log.map(function (l) { return esc(l.when) + ' · ' + esc(l.what) + ': ' + esc(l.detail); }).join('<br>') + '</div>' : '') + '</div>';
+  app.innerHTML = h;
+}
+function flatRec(f) { return (MEM.flats || []).find(function (x) { return x.flat === f; }); }
+function memberForm() {
+  var e = MEDIT, fr = e.flat ? flatRec(e.flat) : null;
+  var flats = '<option value="">Choose a flat…</option>' + (MEM.flats || []).map(function (x) { return '<option' + (x.flat === e.flat ? ' selected' : '') + '>' + esc(x.flat) + '</option>'; }).join('');
+  var owners = '<option value="">Choose…</option>' + (fr ? fr.owners.map(function (o, i) { return '<option value="' + i + '"' + (o.name === e.name ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') : '');
+  var des = MEM.designations.map(function (d) { return '<option' + (d === e.designation ? ' selected' : '') + '>' + esc(d) + '</option>'; }).join('');
+  return '<div class="panel" style="border:2px solid var(--gold)"><h2>' + (e.orig ? 'Edit ' + esc(e.name) : 'Add a Board member') + '</h2><div class="mgrid">' +
+    '<label>Flat<select id="mflat">' + flats + '</select></label>' +
+    '<label>Owner (from the Owner Register)<select id="mowner">' + owners + '</select></label>' +
+    '<label>Name as it should appear<input id="mname" value="' + esc(e.name || '') + '"></label>' +
+    '<label>Designation<select id="mdes"><option value="">Choose…</option>' + des + '</select></label>' +
+    '<label>Login email<input id="memail" type="email" autocomplete="off" value="' + esc(e.email || '') + '"></label>' +
+    '<label>Access<select id="mrole"><option value="Board"' + (/^admin$/i.test(e.role) ? '' : ' selected') + '>Board: dashboard and tools</option><option value="Admin"' + (/^admin$/i.test(e.role) ? ' selected' : '') + '>Admin: also manages Board members</option></select></label>' +
+    '</div><div class="acts"><button class="btn pri" id="msave">' + (e.orig ? 'Save changes' : 'Save and give access') + '</button><button class="btn" id="mcancel">Cancel</button></div></div>';
+}
+function memberSave() {
+  var b = { action: 'memberSave', orig: MEDIT.orig || '', flat: val('mflat'), name: val('mname').trim(), designation: val('mdes'), email: val('memail').trim(), role: val('mrole') };
+  if (!b.flat) return toast('Choose the flat');
+  if (!b.name) return toast('Enter the name');
+  if (!b.designation) return toast('Choose the designation');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email)) return toast('Enter a valid login email');
+  var btn = document.getElementById('msave'); btn.disabled = true; btn.textContent = 'Saving…';
+  call(b).then(function (res) {
+    if (!res.ok) { btn.disabled = false; btn.textContent = 'Save'; return toast(res.error || 'Could not save', 4000); }
+    toast((MEDIT.orig ? 'Saved: ' : 'Added: ') + b.name, 3000); MEDIT = null;
+    return reloadAfterMember();
+  }).catch(function () { btn.disabled = false; btn.textContent = 'Save'; toast('Could not reach the form service', 3500); });
+}
+function reloadAfterMember() {
+  return call({ action: 'list' }).then(function (res) { if (res && res.ok) { DATA = res; } show(); });
+}
+function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
+function memberRemove(em) {
+  if (MRM !== em) { MRM = em; renderMembers(); return; }
+  MRM = '';
+  var m = MEM.members.find(function (x) { return x.email === em; });
+  call({ action: 'memberRemove', email: em }).then(function (res) {
+    if (!res.ok) { renderMembers(); return toast(res.error || 'Could not remove', 4000); }
+    toast('Removed: ' + (m ? m.name : em), 3000); reloadAfterMember();
+  }).catch(function () { renderMembers(); toast('Could not reach the form service', 3500); });
+}
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-view],[data-medit],[data-mrm],#madd,#msave,#mcancel');
+  if (!t) return;
+  if (t.hasAttribute('data-view')) return setView(t.getAttribute('data-view'));
+  if (t.id === 'madd') { MEDIT = { orig: '', role: 'Board' }; MRM = ''; return renderMembers(); }
+  if (t.id === 'mcancel') { MEDIT = null; return renderMembers(); }
+  if (t.id === 'msave') return memberSave();
+  var em;
+  if ((em = t.getAttribute('data-medit'))) { var m = MEM.members.find(function (x) { return x.email === em; }); MEDIT = Object.assign({ orig: em }, m); MRM = ''; renderMembers(); window.scrollTo(0, 0); return; }
+  if ((em = t.getAttribute('data-mrm'))) return memberRemove(em);
+});
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (t.id === 'mflat') { MEDIT.flat = t.value; MEDIT.name = ''; MEDIT.email = ''; MEDIT.designation = val('mdes'); MEDIT.role = val('mrole'); renderMembers(); return; }
+  if (t.id === 'mowner') {
+    var fr = flatRec(val('mflat')), o = fr && fr.owners[Number(t.value)];
+    if (o) { document.getElementById('mname').value = o.name; if (o.email) document.getElementById('memail').value = o.email; }
+  }
 });
 document.getElementById('reload').onclick = function () { if (SESS) load(); };
 document.getElementById('logout').onclick = function () { logout(); };
