@@ -119,6 +119,21 @@
     .fpc table.kv td.k { width:40%; }
     .fphead .acts { width:100%; }
   }
+  .edbar { display:flex; flex-direction:column; gap:8px; position:sticky; top:0; z-index:5; }
+  .edbar .acts { align-items:center; } .edbar input { padding:7px 9px; border:1px solid var(--line); border-radius:8px; font-size:13px; min-width:0; flex:1 1 160px; }
+  .mgrid.one { grid-template-columns:1fr; }
+  .panel textarea, .itm textarea { width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font:inherit; font-size:14px; font-weight:400; resize:vertical; }
+  .itm { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:0 0 10px; background:#fcfbf8; }
+  .itmh { display:flex; gap:8px; align-items:center; margin-bottom:6px; } .itmh input { flex:1; min-width:0; }
+  .itm input, .agrow select, .tw input, .tw select { padding:8px 9px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+  .itm .agrow { flex-wrap:wrap; } .itm .agrow label { display:inline-flex; gap:4px; align-items:center; }
+  .lab { display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700; margin-top:6px; }
+  input.grow { flex:1; min-width:0; width:100%; box-sizing:border-box; } input.num { width:64px; } input.fk { width:150px; flex:0 1 150px; }
+  .gencards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; }
+  .gen { border:1px solid var(--line); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+  .dpv { width:100%; height:720px; border:1px solid var(--line); border-radius:10px; background:#fff; margin-top:12px; }
+  .vc { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
+  .cm { border-top:1px solid var(--line); padding:7px 0; } .cm.sys div { color:var(--muted); font-style:italic; }
   @media (min-width:761px) { .qpanel { align-items:center; } .qbox { border-radius:14px; } }
   @media (max-width:760px) {
     thead { display:none; } table, tbody, tr, td { display:block; width:100%; }
@@ -213,7 +228,7 @@ function gate(msg) {
   document.getElementById('code').onkeydown = function (e) { if (e.key === 'Enter') verify(); };
   document.getElementById('code').oninput = function (e) { var d = e.target.value.replace(/\D/g, '').slice(0, 6); if (d !== e.target.value) e.target.value = d; if (d.length === 6) verify(); };
 }
-function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
+function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; DOCS = {}; ED = null; renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
 
 function load() {
   if (!Q) Q = local('msaoa_q');
@@ -523,7 +538,7 @@ document.addEventListener('input', function (e) {
 var VIEW = store('msaoa_view') || 'forms', MEM = null, MEDIT = null, MRM = '';
 function isAdmin() { return !!(DATA && DATA.me && /^admin$/i.test(DATA.me.role)); }
 function tabsHtml() {
-  var t = [['forms', 'Owner forms'], ['search', 'Search'], ['flat', 'Flats'], ['gbm', 'GBM register']];
+  var t = [['forms', 'Owner forms'], ['search', 'Search'], ['flat', 'Flats'], ['meetings', 'Meetings'], ['notices', 'Notices'], ['gbm', 'GBM register']];
   if (isAdmin()) t.push(['members', 'Board members']);
   return t.map(function (x) { return '<button class="tab' + (VIEW === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' + esc(x[1]) + (x[0] === 'members' ? '<span class="adm">Admin</span>' : '') + '</button>'; }).join('');
 }
@@ -535,6 +550,8 @@ function show() {
   if (VIEW === 'gbm') return renderGbm();
   if (VIEW === 'search') return renderSearch();
   if (VIEW === 'flat') return renderFlat();
+  if (VIEW === 'meetings') return renderDocs('minutes');
+  if (VIEW === 'notices') return renderDocs('notice');
   render();
 }
 function setView(v) { VIEW = v; store('msaoa_view', v); MEDIT = null; MRM = ''; show(); }
@@ -974,7 +991,383 @@ document.addEventListener('change', function (e) {
   else if (t.id === 'fpshow') { SHOWNUM = t.checked; renderFlat(); }
   else if (t.id === 'fpsel') { FP = t.value; store('msaoa_fp', FP); renderFlat(); }
 });
-document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; if (SESS) load(); };
+// ---------- Meetings (minutes) and Notices ----------
+var DOCS = {}, ED = null, DOCVERS = null, DOCDEL = '';
+var MTYPES = ['General Body Meeting', 'Emergency General Body Meeting', 'Annual General Body Meeting', 'Special General Body Meeting', 'Board Meeting'];
+var NTYPES = [['gbm', 'GBM notice'], ['circular', 'Circular'], ['reminder', 'Reminder'], ['event', 'Event']];
+var CONTACT = 'For any queries, please write to mythrisignatureaoa@gmail.com or message 74117 64461.';
+function docsFetch(kind, force) {
+  if (DOCS[kind] && !force) return Promise.resolve(DOCS[kind]);
+  return call({ action: 'docs', kind: kind }).then(function (r) { if (!r.ok) throw new Error(r.error || 'Could not load'); DOCS[kind] = r; return r; });
+}
+function docsWait(kind, fn) {
+  if (DOCS[kind]) return fn();
+  app.innerHTML = '<div class="panel"><p class="small">Loading…</p></div>';
+  docsFetch(kind).then(fn).catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<div class="panel"><p>' + esc(e.message || 'Could not reach the form service') + '</p><button class="btn" data-view="' + VIEW + '">Try again</button></div>'; });
+}
+function edKey() { return 'msaoa_ed_' + (ED ? ED.kind : ''); }
+function edStash() { if (ED && ED.dirty) local(edKey(), ED); }
+function edClear(kind) { store('msaoa_ed_' + kind, null); }
+function board() { return (DATA && DATA.board) || []; }
+function bName(des) { var m = board().find(function (x) { return x.designation === des; }); return m ? m.name : ''; }
+function longDate(d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return ''; return new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); }
+function stPill(s) { var c = /Approved|Issued/.test(s) ? 'p-sub' : /review/i.test(s) ? 'p-open' : 'p-not'; return '<span class="pill ' + c + '">' + esc(s) + '</span>'; }
+function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function locked() { return ED && ED.doc && /^(Approved|Issued)$/.test(ED.doc.status); }
+
+// --- text to HTML: lines starting with - or • become bullets; lines with " | " become a table (first row = header)
+function richText(t) {
+  var lines = String(t || '').split(/\n/), h = '', ul = [], tb = [];
+  var flush = function () {
+    if (ul.length) { h += '<ul>' + ul.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; ul = []; }
+    if (tb.length) { var hd = tb[0]; h += '<table><tr>' + hd.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>' + tb.slice(1).map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td' + (i ? '' : ' class="s"') + '>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'; tb = []; }
+  };
+  lines.forEach(function (l) {
+    var s = l.trim();
+    if (/^[-•*]\s+/.test(s)) { if (tb.length) flush(); ul.push(s.replace(/^[-•*]\s+/, '')); }
+    else if (/\s\|\s/.test(s)) { if (ul.length) flush(); tb.push(s.split(/\s*\|\s*/)); }
+    else { flush(); if (s) h += '<p>' + esc(s) + '</p>'; }
+  });
+  flush();
+  return h;
+}
+function plain(t) { return String(t || '').split(/\n/).map(function (l) { return l.trim().replace(/^[-•*]\s+/, '• ').replace(/\s*\|\s*/g, ': '); }).filter(Boolean).join('\n'); }
+
+// --- MSAOA document shell: letterhead, emblem watermark, RERA footer on every page
+function docShell(title, sub, meta, body, logo) {
+  var css = '@page{size:A4;margin:14mm 16mm 8mm}body{font-family:"Segoe UI",Roboto,Arial,sans-serif;color:#222;font-size:10.4pt;line-height:1.42;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.pg{width:100%;border-collapse:collapse;border:0;margin:0}.pg>thead>tr>td,.pg>tbody>tr>td,.pg>tfoot>tr>td{border:0;padding:0;background:none}.fsp{height:14mm}' +
+    '.hd{display:flex;align-items:center;gap:14px;border-bottom:3px solid #c49a3a;padding-bottom:10px}.hd img{width:64px;height:64px;object-fit:contain}' +
+    '.hd h1{margin:0;font-size:15pt;color:#1f2a44;letter-spacing:.2px}.hd p{margin:2px 0 0;font-size:9pt;color:#555}' +
+    '.title{background:#1f2a44;color:#fff;padding:9px 14px;margin:14px 0 4px;border-radius:6px;font-size:12.5pt;font-weight:600}.title small{display:block;font-weight:400;font-size:9pt;color:#e8d9b5}' +
+    '.meta{text-align:right;font-size:9pt;color:#555;margin-bottom:6px}h2{font-size:11pt;color:#1f2a44;margin:13px 0 5px;border-left:4px solid #c49a3a;padding-left:8px;page-break-after:avoid}' +
+    'p{margin:5px 0}.due{background:#fbf6ea;border:1px solid #e3ddcf;border-radius:6px;padding:9px 12px;margin:10px 0}' +
+    'table{width:100%;border-collapse:collapse;margin:4px 0;font-size:9.8pt}th{background:#1f2a44;color:#fff;text-align:left;padding:6px 8px;font-weight:600;border:1px solid #1f2a44}' +
+    'td{border:1px solid #e3ddcf;padding:5px 8px;vertical-align:top}td.s{width:32%;background:#fbf6ea;font-weight:600;color:#1f2a44}' +
+    'ul,ol{margin:4px 0 4px 18px;padding:0}li{margin:2px 0}.ok{color:#1d6b3a;font-weight:600}.no{color:#b42318;font-weight:600}.blk{page-break-inside:avoid}' +
+    '.sig{display:flex;flex-wrap:wrap;gap:30px 4%;margin-top:22px;page-break-inside:avoid}.sig div{width:29%;border-top:1px solid #1f2a44;padding-top:5px;margin-top:26px;font-size:9.2pt;line-height:1.35}' +
+    '.ft{position:fixed;bottom:0;left:0;right:0;border-top:1px solid #e3ddcf;padding-top:4px;font-size:8pt;color:#777;text-align:center;background:#fff}b{color:#1f2a44}' +
+    '.wm{position:fixed;top:50%;left:50%;width:120mm;height:120mm;margin:-60mm 0 0 -60mm;opacity:.07;z-index:-1}.board{border:2px dashed #b42318;color:#b42318;padding:6px 10px;border-radius:6px;font-weight:700;font-size:9pt;margin:8px 0}' +
+    '.k{color:#a3791f;font-weight:700}@media screen{body{padding:18px;max-width:820px;margin:0 auto}.ft{position:static;margin-top:20px}.wm{position:absolute;top:300px}}';
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' +
+    '<img class="wm" src="' + logo + '" alt=""><table class="pg"><tbody><tr><td>' +
+    '<div class="hd"><img src="' + logo + '" alt=""><div><h1>Mythri Signature Apartment Owners\' Association</h1><p>Halanayakanahalli, off Sarjapur Road, Bengaluru &nbsp;·&nbsp; mythrisignatureaoa@gmail.com &nbsp;·&nbsp; 74117 64461</p></div></div>' +
+    '<div class="title">' + esc(title) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>' + (meta ? '<div class="meta">' + meta + '</div>' : '') + body +
+    '</td></tr></tbody><tfoot><tr><td><div class="fsp"></div></td></tr></tfoot></table>' +
+    '<div class="ft">MSAOA · Sy. No. 55/2, Halanayakanahalli, Bengaluru - 560035 · RERA PRM/KA/RERA/1251/446/PR/191022/005342</div></body></html>';
+}
+function sigBlock(list) {
+  var s = board().filter(function (m) { return (list || []).indexOf(m.designation) >= 0; });
+  return s.length ? '<div class="sig">' + s.map(function (m) { return '<div><b>' + esc(m.name) + '</b><br>' + esc(m.designation) + (m.flat ? ' · ' + esc(m.flat) : '') + '</div>'; }).join('') + '</div>' : '';
+}
+function printDoc(html) {
+  var w = window.open('', '_blank');
+  if (!w) { toast('Please allow pop-ups for this page and try again', 4000); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+  var go = function () { try { w.focus(); w.print(); } catch (e) {} };
+  var img = w.document.images[1] || w.document.images[0];
+  if (img && !img.complete) img.onload = function () { setTimeout(go, 200); }; else setTimeout(go, 400);
+}
+
+// ===== Minutes =====
+function newMinutes() {
+  return { type: 'General Body Meeting', date: '', time: '15:00', venue: 'Clubhouse, Mythri Signature', chair: 'President', recorder: 'Secretary', present: '', total: 130, quorum: 30, met: '', issued: today(),
+    presented: '', agenda: '', items: [{ title: '', text: '', outcome: '' }], res: [], actions: [], signoff: board().map(function (m) { return m.designation; }), closing: CONTACT };
+}
+function mTitle(d) { return 'Minutes of the ' + (d.type || 'Meeting'); }
+function mQuorum(d) { var need = Math.ceil((Number(d.total) || 130) * (Number(d.quorum) || 30) / 100), p = Number(d.present) || 0; return { need: need, met: d.met ? d.met === 'Met' : (p ? p >= need : null) }; }
+function minutesHtml(d, boardCopy, logo) {
+  var q = mQuorum(d), dl = longDate(d.date), wd = /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? new Date(d.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long' }) + ', ' : '';
+  var isBoard = /Board Meeting/.test(d.type);
+  var b = (boardCopy ? '<div class="board">BOARD COPY: includes action items. Not for circulation to owners.</div>' : '') + '<h2>Meeting details</h2><p>The ' + esc(d.type) + ' was held on ' + esc(wd + dl) + (d.time ? ' at ' + esc(fmtTime(d.time)) : '') + (d.venue ? ' in the ' + esc(d.venue) : '') + '.' +
+    (q.met !== null && !isBoard ? ' The quorum of ' + esc(d.quorum) + '% (' + q.need + ' of ' + esc(d.total) + ' flats) was ' + (q.met ? 'met, so decisions taken are binding on the General Body.' : 'not met.') : '') + '</p><table>' +
+    (d.chair ? '<tr><td class="s">Chaired by</td><td>' + esc(bName(d.chair) ? bName(d.chair) + ', ' + d.chair : d.chair) + '</td></tr>' : '') +
+    (d.recorder ? '<tr><td class="s">Minutes recorded by</td><td>' + esc(bName(d.recorder) ? bName(d.recorder) + ', ' + d.recorder : d.recorder) + '</td></tr>' : '') +
+    (d.present ? '<tr><td class="s">' + (isBoard ? 'Members present' : 'Owners present (incl. proxies)') + '</td><td>' + esc(d.present) + (isBoard ? '' : ' of ' + esc(d.total) + ' flats, as per the attendance register') + '</td></tr>' : '') +
+    (d.presented ? '<tr><td class="s">Presented by</td><td>' + esc(d.presented) + '</td></tr>' : '') + '</table>' +
+    (d.agenda ? '<p><b>Agenda:</b> ' + esc(d.agenda) + '</p>' : '');
+  (d.items || []).forEach(function (it, i) {
+    if (!it.title && !it.text && !it.outcome) return;
+    b += '<div class="blk"><h2>' + (i + 1) + '. ' + esc(it.title || 'Item') + '</h2>' + richText(it.text) + (it.outcome ? '<div class="due"><b>Agreed:</b> ' + richText(it.outcome).replace(/^<p>|<\/p>$/g, '') + '</div>' : '') + '</div>';
+  });
+  var res = (d.res || []).filter(function (r) { return r.text; });
+  if (res.length) {
+    var allU = res.every(function (r) { return r.result === 'Unanimous'; });
+    b += '<div class="blk"><h2>Resolutions</h2><div class="due">' + (allU ? '<p style="margin-top:0">Passed <b>unanimously</b>' + (d.present && !isBoard ? ' by the ' + esc(d.present) + ' owners present' : '') + ':</p>' : '') + '<ol>' +
+      res.map(function (r) { return '<li>' + esc(r.text) + (allU ? '' : ' <span class="' + (/Not passed|Deferred/.test(r.result) ? 'no' : 'ok') + '">' + esc(resultText(r)) + '</span>') + '</li>'; }).join('') + '</ol></div></div>';
+  }
+  var acts = (d.actions || []).filter(function (a) { return a.task; });
+  if (boardCopy && acts.length) b += '<div class="blk"><h2>Action items (Board only)</h2><table><tr><th>Action</th><th style="width:22%">Owner</th><th style="width:16%">Due</th><th style="width:12%">Status</th></tr>' +
+    acts.map(function (a) { return '<tr><td>' + esc(a.task) + '</td><td>' + esc(a.owner) + (bName(a.owner) ? '<br><span style="font-size:8.5pt;color:#555">' + esc(bName(a.owner)) + '</span>' : '') + '</td><td>' + esc(longDate(a.due) || a.due || '') + '</td><td>' + esc(a.status || 'Open') + '</td></tr>'; }).join('') + '</table></div>';
+  b += '<p style="margin-top:14px">' + esc(d.closing || CONTACT) + '</p><p>For and on behalf of the Board of Managers, MSAOA</p>' + sigBlock(d.signoff);
+  return docShell(mTitle(d), dl ? 'Held on ' + wd + dl : '', d.issued ? 'Issued ' + esc(longDate(d.issued)) : '', b, logo);
+}
+function resultText(r) {
+  if (r.result === 'Votes') return 'Passed · For ' + (r.f || 0) + ', Against ' + (r.a || 0) + ', Abstain ' + (r.ab || 0);
+  if (r.result === 'Not passed') return 'Not passed' + (r.f || r.a ? ' · For ' + (r.f || 0) + ', Against ' + (r.a || 0) + ', Abstain ' + (r.ab || 0) : '');
+  return r.result || 'Unanimous';
+}
+function waMinutes(d) {
+  var t = '*MSAOA – ' + mTitle(d) + '*\n' + (longDate(d.date) ? longDate(d.date) : '') + (d.present ? ' · ' + d.present + ' of ' + d.total + ' flats present' : '') + '\n';
+  var res = (d.res || []).filter(function (r) { return r.text; });
+  if (res.length) t += '\n*Resolutions*\n' + res.map(function (r, i) { return (i + 1) + '. ' + r.text + ' – ' + resultText(r); }).join('\n') + '\n';
+  var it = (d.items || []).filter(function (x) { return x.title && x.outcome; });
+  if (it.length) t += '\n*Also agreed*\n' + it.map(function (x) { return '• ' + x.title + ': ' + plain(x.outcome).replace(/\n/g, ' '); }).join('\n') + '\n';
+  return t + '\nThe full minutes are shared as a PDF. ' + CONTACT;
+}
+
+// ===== Notices =====
+function newNotice(t) {
+  var n = { ntype: t || 'gbm', ref: (DOCS.notice && DOCS.notice.next) || '', ndate: today(), to: 'Dear Owners,', subject: '', opening: '', facts: [], body: '', action: '', mtype: 'General Body Meeting', date: '', time: '15:00', venue: 'Clubhouse, Mythri Signature', quorum: 30, agenda: [''], proxy: true, signer: 'Secretary', attach: '', closing: CONTACT };
+  if (n.ntype === 'gbm') n.opening = 'The Board of Managers invites all owners to the General Body Meeting of the Mythri Signature Apartment Owners\' Association. We request every owner to attend, as decisions on the matters below will be taken at the meeting.';
+  if (n.ntype === 'reminder') n.facts = [{ k: 'Due date', v: '' }, { k: 'Amount', v: '' }];
+  if (n.ntype === 'event') n.facts = [{ k: 'Date', v: '' }, { k: 'Time', v: '' }, { k: 'Venue', v: '' }];
+  return n;
+}
+function nSubject(d) { return d.subject || (d.ntype === 'gbm' ? 'Notice of ' + d.mtype + (longDate(d.date) ? ' – ' + longDate(d.date) : '') : ''); }
+function noticeHtml(d, logo) {
+  var label = { gbm: 'NOTICE', circular: 'CIRCULAR', reminder: 'REMINDER', event: 'NOTICE' }[d.ntype] || 'NOTICE';
+  var b = '<p>' + esc(d.to || 'Dear Owners,') + '</p>' + richText(d.opening);
+  if (d.ntype === 'gbm') {
+    var need = Math.ceil(130 * (Number(d.quorum) || 30) / 100), wd = /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? new Date(d.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long' }) + ', ' : '';
+    b += '<table><tr><td class="s">Meeting</td><td>' + esc(d.mtype) + '</td></tr><tr><td class="s">Date and time</td><td>' + esc(wd + longDate(d.date)) + (d.time ? ', ' + esc(fmtTime(d.time)) + ' IST' : '') + '</td></tr>' +
+      '<tr><td class="s">Venue</td><td>' + esc(d.venue) + '</td></tr><tr><td class="s">Quorum</td><td>' + esc(d.quorum) + '% of members (' + need + ' of 130 units)</td></tr></table>';
+    var ag = (d.agenda || []).map(function (a) { return String(a).trim(); }).filter(Boolean);
+    if (ag.length) b += '<h2>Agenda</h2><ol>' + ag.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ol>';
+    if (d.proxy) b += '<p>An owner who cannot attend may authorise a proxy in writing. Proxy forms are available from the Association office or on 74117 64461. Each unit has one vote, cast by its Voting Member.</p>';
+  } else {
+    var f = (d.facts || []).filter(function (x) { return x.k || x.v; });
+    if (f.length) b += '<table>' + f.map(function (x) { return '<tr><td class="s">' + esc(x.k) + '</td><td>' + esc(x.v) + '</td></tr>'; }).join('') + '</table>';
+  }
+  b += richText(d.body);
+  if (d.action) b += '<div class="due">' + richText(d.action).replace(/^<p>|<\/p>$/g, '') + '</div>';
+  if (d.attach) b += '<p><b>Attached:</b> ' + esc(d.attach) + '</p>';
+  b += '<p style="margin-top:14px">' + esc(d.closing || CONTACT) + '</p><p>For and on behalf of the Board of Managers, MSAOA</p>';
+  var s = board().find(function (m) { return m.designation === d.signer; });
+  if (s) b += '<div class="sig"><div><b>' + esc(s.name) + '</b><br>' + esc(s.designation) + ', Board of Managers</div></div>';
+  return docShell(nSubject(d) || 'Notice', label + ' to all ' + (/Residents/.test(d.to) ? (/Owners/.test(d.to) ? 'Owners and Residents' : 'Residents') : 'Owners'), esc(d.ref) + (d.ref && d.ndate ? ' &nbsp;·&nbsp; ' : '') + esc(longDate(d.ndate)), b, logo);
+}
+function waNotice(d) {
+  var t = '*MSAOA ' + ({ gbm: 'Notice', circular: 'Circular', reminder: 'Reminder', event: 'Notice' }[d.ntype] || 'Notice') + ': ' + nSubject(d) + '*\n\n' + plain(d.opening).split('\n')[0] + '\n';
+  if (d.ntype === 'gbm') {
+    t += '\n📅 ' + longDate(d.date) + (d.time ? ', ' + fmtTime(d.time) : '') + '\n📍 ' + d.venue + '\n';
+    var ag = (d.agenda || []).filter(function (a) { return String(a).trim(); });
+    if (ag.length) t += '\n*Agenda*\n' + ag.map(function (a, i) { return (i + 1) + '. ' + a; }).join('\n') + '\n';
+    t += '\nQuorum: ' + d.quorum + '% of members. Please attend or send a proxy.\n';
+  } else (d.facts || []).filter(function (x) { return x.k && x.v; }).forEach(function (x) { t += '\n' + x.k + ': ' + x.v; });
+  if (d.action) t += '\n\n' + plain(d.action).replace(/\n/g, ' ');
+  t += '\n\n' + (d.ref ? 'Ref ' + d.ref + '. ' : '') + 'Queries: 74117 64461.\n– Board of Managers, MSAOA';
+  var w = t.split(/\s+/);
+  return w.length > 120 ? w.slice(0, 118).join(' ') + '…' : t;
+}
+
+// ===== list pages =====
+function renderDocs(kind) {
+  if (ED && ED.kind === kind) return renderEditor();
+  var st = local('msaoa_ed_' + kind);
+  docsWait(kind, function () {
+    var R = DOCS[kind], isM = kind === 'minutes';
+    var h = '<div class="panel"><div class="fphead"><div><h2>' + (isM ? 'Meetings' : 'Notices') + '</h2><div class="small">' + (isM ? 'Enter the minutes once; the owners\' copy, Board copy and WhatsApp summary are produced in the MSAOA format.' : 'Build a notice once and get the PDF in the MSAOA format (letterhead, emblem watermark and RERA footer) plus a short WhatsApp version.') + '</div></div>' +
+      '<div class="acts">' + (isM ? '<button class="btn" id="dreg">Decisions register</button><button class="btn pri" data-dnew="minutes">+ New minutes</button>' : NTYPES.map(function (t) { return '<button class="btn' + (t[0] === 'gbm' ? ' pri' : '') + '" data-dnew="notice" data-nt="' + t[0] + '">+ ' + t[1] + '</button>'; }).join('')) + '</div></div></div>';
+    if (st) h += '<div class="issbar" data-drestore="' + kind + '">You have unsaved changes to “' + esc(st.title || (st.doc && st.doc.title) || 'a document') + '”. <span class="go">Open them</span></div>';
+    if (!R.docs.length) h += '<div class="panel"><p class="small">No ' + (isM ? 'minutes' : 'notices') + ' yet.</p></div>';
+    else h += '<div class="tw"><table><tr><th>' + (isM ? 'Meeting' : 'Ref. / subject') + '</th><th>Date</th><th>Status</th><th>Version</th><th>Last change</th><th></th></tr>' + R.docs.map(function (d) {
+      return '<tr><td><b>' + esc(d.title) + '</b>' + (d.ref ? '<div class="small">' + esc(d.ref) + '</div>' : '') + '</td><td>' + esc(longDate(d.date) || '—') + '</td><td>' + stPill(d.status) + '</td><td>v' + d.version + '</td><td class="small">' + esc(d.updatedBy) + '<br>' + esc(d.updatedAt) + '</td><td><button class="btn" data-dopen="' + esc(d.id) + '">Open</button></td></tr>';
+    }).join('') + '</table></div>';
+    app.innerHTML = h;
+  });
+}
+function decisionsRegister() {
+  var R = DOCS.minutes, rows = [];
+  R.docs.slice().sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); }).forEach(function (d) {
+    (d.data.res || []).filter(function (r) { return r.text; }).forEach(function (r, i) { rows.push({ d: d, r: r, n: i + 1 }); });
+  });
+  var b = '<p>All resolutions recorded in the minutes, oldest first. Resolutions from minutes not yet approved by the Board are marked “Draft”.</p><table><tr><th style="width:21%">Meeting</th><th style="width:5%">No.</th><th>Resolution</th><th style="width:19%">Result</th></tr>' +
+    (rows.length ? rows.map(function (x) { return '<tr><td>' + esc(x.d.data.type || x.d.title) + '<br><span style="font-size:8.5pt;color:#555">' + esc(longDate(x.d.date)) + (x.d.status !== 'Approved' ? ' · Draft' : '') + '</span></td><td>' + x.n + '</td><td>' + esc(x.r.text) + '</td><td>' + esc(resultText(x.r)) + '</td></tr>'; }).join('') : '<tr><td colspan="4">No resolutions recorded yet.</td></tr>') + '</table>';
+  printDoc(docShell('Decisions Register', 'Resolutions of the General Body and the Board', 'As of ' + esc(longDate(today())), b, R.logo));
+}
+
+// ===== editor =====
+function openDoc(kind, d) { ED = { kind: kind, doc: d, data: JSON.parse(JSON.stringify(d.data)), dirty: false }; DOCVERS = null; DOCDEL = ''; renderEditor(); window.scrollTo(0, 0); }
+function inp(id, v, attrs) { return '<input id="' + id + '" value="' + esc(v) + '"' + (attrs || '') + (locked() ? ' disabled' : '') + '>'; }
+function ta(id, v, rows, ph) { return '<textarea id="' + id + '" rows="' + (rows || 3) + '" placeholder="' + esc(ph || '') + '"' + (locked() ? ' disabled' : '') + '>' + esc(v) + '</textarea>'; }
+function dsel(id, v, opts) { return '<select id="' + id + '"' + (locked() ? ' disabled' : '') + '>' + opts.map(function (o) { var val = Array.isArray(o) ? o[0] : o, lab = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(lab) + '</option>'; }).join('') + '</select>'; }
+function desOpts(blank) { return (blank ? [['', blank]] : []).concat(board().map(function (m) { return [m.designation, m.designation + ' · ' + m.name]; })); }
+function rowBtns(list, i) { return locked() ? '' : '<div class="acts"><button class="btn" data-mv="' + list + ':' + i + ':-1" aria-label="Move up">↑</button><button class="btn" data-mv="' + list + ':' + i + ':1" aria-label="Move down">↓</button><button class="btn danger" data-rm="' + list + ':' + i + '" aria-label="Remove">✕</button></div>'; }
+function renderEditor() {
+  var k = ED.kind, d = ED.data, doc = ED.doc, isM = k === 'minutes', admin = isAdmin(), lk = locked();
+  var st = doc ? doc.status : 'Draft';
+  var bar = '<div class="panel edbar"><div class="acts"><button class="btn" id="dback">‹ All ' + (isM ? 'meetings' : 'notices') + '</button> ' + stPill(st) + (doc ? ' <span class="small">v' + doc.version + ' · ' + esc(doc.updatedBy) + ', ' + esc(doc.updatedAt) + '</span>' : ' <span class="small">New, not saved yet</span>') + (ED.dirty ? ' <span class="pill p-open">Unsaved changes</span>' : '') + '</div>' +
+    '<div class="acts">' + (lk ? '' : '<input id="dnote" placeholder="Change note (optional)" aria-label="Change note"><button class="btn pri" id="dsave">Save</button>') +
+    (isM && doc && st === 'Draft' && !ED.dirty ? '<button class="btn" data-dst="Board review">Send for Board review</button>' : '') +
+    (isM && doc && st === 'Board review' && !ED.dirty ? '<button class="btn" data-dst="Draft">Back to draft</button>' + (admin ? '<button class="btn pri" data-dst="Approved">Approve</button>' : '') : '') +
+    (!isM && doc && st === 'Draft' && admin && !ED.dirty ? '<button class="btn pri" data-dst="Issued">Mark as issued</button>' : '') +
+    (doc && lk && admin ? '<button class="btn" data-dst="Draft">Reopen for editing</button>' : '') +
+    (doc && st === 'Draft' && admin ? '<button class="btn danger' + (DOCDEL ? ' sure' : '') + '" id="ddel">' + (DOCDEL ? 'Tap again to delete' : 'Delete draft') + '</button>' : '') + '</div>' +
+    (lk ? '<p class="small">This document is ' + st.toLowerCase() + ' and locked. ' + (admin ? 'Reopen it to make changes.' : 'An Admin can reopen it.') + '</p>' : '') + '</div>';
+  var h = bar + (isM ? minutesForm(d) : noticeForm(d));
+  h += '<div class="panel"><h2>Create</h2><div class="gencards">' + (isM ?
+    '<div class="gen"><b>Minutes – owners\' copy</b><div class="small">Letterhead, emblem watermark, RERA footer, Board signatures</div><button class="btn pri" data-gen="owners">Create PDF</button></div>' +
+    '<div class="gen"><b>Minutes – Board copy</b><div class="small">Same, plus the action items</div><button class="btn" data-gen="board">Create PDF</button></div>' +
+    '<div class="gen"><b>WhatsApp summary</b><div class="small">Short text of the decisions, ready to paste</div><button class="btn" data-gen="wa">Copy text</button></div>' :
+    '<div class="gen"><b>Notice PDF</b><div class="small">' + esc(d.ref || 'No reference yet') + '</div><button class="btn pri" data-gen="notice">Create PDF</button></div>' +
+    '<div class="gen"><b>WhatsApp version</b><div class="small">Under 120 words, same facts</div><button class="btn" data-gen="wa">Copy text</button></div>') +
+    '<div class="gen"><b>Preview</b><div class="small">See the document below</div><button class="btn" data-gen="prev">Show preview</button></div></div><div id="dprev"></div></div>';
+  if (doc) {
+    var com = doc.comments || [];
+    h += '<div class="panel"><h2>Versions and comments</h2><div class="vc"><div><b class="small">Comments</b>' + (com.length ? com.slice().reverse().map(function (c) { return '<div class="cm' + (c.sys ? ' sys' : '') + '"><span class="small">' + esc(c.at) + ' · ' + esc(c.by) + (c.v ? ' · on v' + c.v : '') + '</span><div>' + esc(c.text) + '</div></div>'; }).join('') : '<p class="small">No comments yet.</p>') +
+      '<div class="agrow"><input id="dcom" placeholder="Add a comment for the Board"><button class="btn" id="dcomb">Add</button></div></div>' +
+      '<div><b class="small">Versions</b><div id="dvers">' + versHtml() + '</div></div></div></div>';
+  }
+  app.innerHTML = h;
+}
+function versHtml() {
+  if (!DOCVERS) return '<button class="btn" id="dvload">Show versions</button>';
+  if (!DOCVERS.length) return '<p class="small">No versions.</p>';
+  return DOCVERS.map(function (v) { return '<div class="cm"><span class="small">v' + v.v + ' · ' + esc(v.at) + ' · ' + esc(v.by) + '</span><div>' + esc(v.note) + '</div>' + (v.v !== ED.doc.version ? '<div class="acts"><button class="btn" data-vview="' + v.v + '">Preview</button>' + (locked() ? '' : '<button class="btn" data-vrest="' + v.v + '">Restore</button>') + '</div>' : '<span class="small">Current</span>') + '</div>'; }).join('');
+}
+function minutesForm(d) {
+  var q = mQuorum(d);
+  var h = '<div class="panel"><h2>Meeting details</h2><div class="mgrid">' +
+    '<label>Meeting' + dsel('m_type', d.type, MTYPES) + '</label><label>Date' + inp('m_date', d.date, ' type="date"') + '</label><label>Time' + inp('m_time', d.time, ' type="time"') + '</label><label>Venue' + inp('m_venue', d.venue) + '</label>' +
+    '<label>Chaired by' + dsel('m_chair', d.chair, desOpts('—')) + '</label><label>Recorded by' + dsel('m_recorder', d.recorder, desOpts('—')) + '</label>' +
+    '<label>' + (/Board Meeting/.test(d.type) ? 'Members present' : 'Owners present (flats)') + inp('m_present', d.present, ' inputmode="numeric"') + '</label>' +
+    (/Board Meeting/.test(d.type) ? '' : '<label>Quorum %' + inp('m_quorum', d.quorum, ' type="number" min="1" max="100"') + '</label><label>Quorum (' + q.need + ' needed)' + dsel('m_met', d.met, [['', q.met === null ? 'Work out from attendance' : (q.met ? 'Met (from attendance)' : 'Not met (from attendance)')], 'Met', 'Not met']) + '</label>') +
+    '<label>Issued on' + inp('m_issued', d.issued, ' type="date"') + '</label></div>' +
+    '<div class="mgrid one"><label>Presented by (optional)' + inp('m_presented', d.presented, ' placeholder="e.g. The President presented the builder handover; the Secretary presented the rest."') + '</label>' +
+    '<label>Agenda in one line (optional)' + inp('m_agenda', d.agenda) + '</label></div></div>';
+  h += '<div class="panel"><h2>Agenda items and discussion</h2><p class="small">Start a line with “-” for a bullet point. A line like “Fee | Amount” becomes a table row (the first such line is the header).</p>' +
+    (d.items || []).map(function (it, i) { return '<div class="itm"><div class="itmh"><b>' + (i + 1) + '.</b>' + inp('it_title_' + i, it.title, ' placeholder="Item title, e.g. Builder handover" class="grow"') + rowBtns('items', i) + '</div>' +
+      '<label class="lab">Discussion' + ta('it_text_' + i, it.text, 4) + '</label><label class="lab">Agreed / outcome (optional)' + ta('it_out_' + i, it.outcome, 2) + '</label></div>'; }).join('') +
+    (locked() ? '' : '<button class="btn" data-add="items">+ Add item</button>') + '</div>';
+  h += '<div class="panel"><h2>Resolutions</h2>' + (d.res || []).map(function (r, i) { return '<div class="itm"><div class="itmh"><b>' + (i + 1) + '.</b>' + rowBtns('res', i) + '</div>' + ta('rs_text_' + i, r.text, 2, 'Resolution text') +
+      '<div class="agrow">' + dsel('rs_result_' + i, r.result || 'Unanimous', [['Unanimous', 'Passed unanimously'], ['Votes', 'Passed with votes'], ['Not passed', 'Not passed'], ['Deferred', 'Deferred']]) +
+      (/Votes|Not passed/.test(r.result) ? '<label class="small">For ' + inp('rs_f_' + i, r.f, ' type="number" min="0" class="num"') + '</label><label class="small">Against ' + inp('rs_a_' + i, r.a, ' type="number" min="0" class="num"') + '</label><label class="small">Abstain ' + inp('rs_ab_' + i, r.ab, ' type="number" min="0" class="num"') + '</label>' : '') + '</div></div>'; }).join('') +
+    (locked() ? '' : '<button class="btn" data-add="res">+ Add resolution</button>') + '</div>';
+  h += '<div class="panel"><h2>Action items <span class="adm">Board only</span></h2><p class="small">Shown only in the Board copy, never in the owners\' copy.</p>' + ((d.actions || []).length ? '<div class="tw"><table><tr><th>Action</th><th>Owner</th><th>Due</th><th>Status</th><th></th></tr>' + d.actions.map(function (a, i) {
+      return '<tr><td>' + inp('ac_task_' + i, a.task, ' class="grow"') + '</td><td>' + dsel('ac_owner_' + i, a.owner, desOpts('—')) + '</td><td>' + inp('ac_due_' + i, a.due, ' type="date"') + '</td><td>' + dsel('ac_status_' + i, a.status || 'Open', ['Open', 'Done']) + '</td><td>' + rowBtns('actions', i) + '</td></tr>'; }).join('') + '</table></div>' : '') +
+    (locked() ? '' : '<button class="btn" data-add="actions">+ Add action</button>') + '</div>';
+  h += '<div class="panel"><h2>Sign-off and closing</h2><div class="gopt">' + board().map(function (m) { return '<label><input type="checkbox" data-so="' + esc(m.designation) + '"' + ((d.signoff || []).indexOf(m.designation) >= 0 ? ' checked' : '') + (locked() ? ' disabled' : '') + '> ' + esc(m.designation) + ' · ' + esc(m.name) + '</label>'; }).join('') + '</div>' +
+    '<div class="mgrid one"><label>Closing line' + inp('m_closing', d.closing) + '</label></div></div>';
+  return h;
+}
+function noticeForm(d) {
+  var h = '<div class="panel"><h2>Notice</h2>' + (locked() ? '' : '<div class="acts">' + NTYPES.map(function (t) { return '<button class="btn' + (d.ntype === t[0] ? ' pri' : '') + '" data-ntype="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>') +
+    '<div class="mgrid"><label>Reference no.' + inp('n_ref', d.ref) + '</label><label>Notice date' + inp('n_ndate', d.ndate, ' type="date"') + '</label><label>Addressed to' + dsel('n_to', d.to, ['Dear Owners,', 'Dear Residents,', 'Dear Owners and Residents,']) + '</label><label>Signed by' + dsel('n_signer', d.signer, desOpts('Board of Managers (no name)')) + '</label></div>' +
+    '<div class="mgrid one"><label>Subject' + inp('n_subject', d.subject, d.ntype === 'gbm' ? ' placeholder="' + esc(nSubject(Object.assign({}, d, { subject: '' }))) + '"' : ' placeholder="e.g. Maintenance payment reminder – December 2026"') + '</label>' +
+    '<label>Opening paragraph' + ta('n_opening', d.opening, 3) + '</label></div>';
+  if (d.ntype === 'gbm') {
+    h += '<div class="mgrid"><label>Meeting' + dsel('n_mtype', d.mtype, MTYPES.slice(0, 4)) + '</label><label>Date' + inp('n_date', d.date, ' type="date"') + '</label><label>Time' + inp('n_time', d.time, ' type="time"') + '</label><label>Venue' + inp('n_venue', d.venue) + '</label><label>Quorum %' + inp('n_quorum', d.quorum, ' type="number" min="1" max="100"') + '</label></div>' +
+      '<b class="small">Agenda</b>' + (d.agenda || []).map(function (a, i) { return '<div class="agrow"><span class="small">' + (i + 1) + '.</span>' + inp('n_ag_' + i, a, ' class="grow"') + rowBtns('agenda', i) + '</div>'; }).join('') + (locked() ? '' : '<button class="btn" data-add="agenda">+ Add agenda item</button>') +
+      '<div class="gopt" style="margin-top:10px"><label><input type="checkbox" id="n_proxy"' + (d.proxy ? ' checked' : '') + (locked() ? ' disabled' : '') + '> Add the proxy line (proxy forms via 74117 64461)</label></div>';
+  } else {
+    h += '<b class="small">Key facts (date, time, venue, amount, deadline…)</b>' + (d.facts || []).map(function (f, i) { return '<div class="agrow">' + inp('n_fk_' + i, f.k, ' placeholder="Label" class="fk"') + inp('n_fv_' + i, f.v, ' placeholder="Value" class="grow"') + rowBtns('facts', i) + '</div>'; }).join('') + (locked() ? '' : '<button class="btn" data-add="facts">+ Add fact</button>');
+  }
+  h += '<div class="mgrid one"><label>More details (optional)' + ta('n_body', d.body, 3, 'Start a line with “-” for a bullet point') + '</label><label>What owners must do (highlighted box, optional)' + ta('n_action', d.action, 2) + '</label>' +
+    '<label>Attachments line (optional)' + inp('n_attach', d.attach, ' placeholder="e.g. 2027 budget (PDF)"') + '</label><label>Closing line' + inp('n_closing', d.closing) + '</label></div></div>';
+  return h;
+}
+var DOCFIELDS = { m_type: 'type', m_date: 'date', m_time: 'time', m_venue: 'venue', m_chair: 'chair', m_recorder: 'recorder', m_present: 'present', m_quorum: 'quorum', m_met: 'met', m_issued: 'issued', m_presented: 'presented', m_agenda: 'agenda', m_closing: 'closing',
+  n_ref: 'ref', n_ndate: 'ndate', n_to: 'to', n_signer: 'signer', n_subject: 'subject', n_opening: 'opening', n_mtype: 'mtype', n_date: 'date', n_time: 'time', n_venue: 'venue', n_quorum: 'quorum', n_body: 'body', n_action: 'action', n_attach: 'attach', n_closing: 'closing' };
+var LISTF = { it_title_: ['items', 'title'], it_text_: ['items', 'text'], it_out_: ['items', 'outcome'], rs_text_: ['res', 'text'], rs_result_: ['res', 'result'], rs_f_: ['res', 'f'], rs_a_: ['res', 'a'], rs_ab_: ['res', 'ab'],
+  ac_task_: ['actions', 'task'], ac_owner_: ['actions', 'owner'], ac_due_: ['actions', 'due'], ac_status_: ['actions', 'status'], n_fk_: ['facts', 'k'], n_fv_: ['facts', 'v'], n_ag_: ['agenda', null] };
+function edField(t) {
+  if (!ED || locked()) return false;
+  if ((ED.kind === 'minutes' ? 'meetings' : 'notices') !== VIEW) return false;
+  var d = ED.data, id = t.id || '';
+  if (DOCFIELDS[id]) d[DOCFIELDS[id]] = t.value;
+  else if (id === 'n_proxy') d.proxy = t.checked;
+  else if (t.hasAttribute && t.hasAttribute('data-so') && ED.kind === 'minutes') d.signoff = [].filter.call(document.querySelectorAll('[data-so]'), function (e) { return e.checked; }).map(function (e) { return e.getAttribute('data-so'); });
+  else {
+    var m = /^([a-z]+_[a-z]+_)(\d+)$/.exec(id), f = m && LISTF[m[1]];
+    if (!f) return false;
+    var arr = d[f[0]], i = Number(m[2]);
+    if (!arr || !(i in arr)) return false;
+    if (f[1] === null) arr[i] = t.value; else arr[i][f[1]] = t.value;
+  }
+  if (!ED.dirty) { ED.dirty = true; var bar = document.querySelector('.edbar .acts'); if (bar && !bar.querySelector('.p-open')) bar.insertAdjacentHTML('beforeend', ' <span class="pill p-open">Unsaved changes</span>'); }
+  clearTimeout(edField.t); edField.t = setTimeout(edStash, 400);
+  return true;
+}
+function edMeta() {
+  var d = ED.data;
+  if (ED.kind === 'minutes') return { title: mTitle(d) + (longDate(d.date) ? ' – ' + longDate(d.date) : ''), date: d.date, ref: '' };
+  return { title: nSubject(d) || 'Untitled notice', date: d.ndate, ref: d.ref };
+}
+function edSave() {
+  var m = edMeta(), btn = document.getElementById('dsave');
+  if (ED.kind === 'minutes' && !ED.data.date) return toast('Enter the meeting date');
+  if (ED.kind === 'notice' && !nSubject(ED.data)) return toast('Enter the subject');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  call({ action: 'docSave', kind: ED.kind, id: ED.doc ? ED.doc.id : '', version: ED.doc ? ED.doc.version : 0, title: m.title, date: m.date, ref: m.ref, note: (document.getElementById('dnote') || {}).value || '', data: ED.data }).then(function (r) {
+    if (!r.ok) { toast(r.error || 'Could not save', 6000); if (btn) { btn.disabled = false; btn.textContent = 'Save'; } return; }
+    edClear(ED.kind); ED.doc = r.doc; ED.dirty = false; DOCVERS = null;
+    docsFetch(ED.kind, true).catch(function () {});
+    toast('Saved as v' + r.doc.version); renderEditor();
+  }).catch(function (e) { if (btn) { btn.disabled = false; btn.textContent = 'Save'; } if (!e || e.message !== 'auth') toast('Could not reach the form service. Your changes are kept on this device.', 5000); });
+}
+function edStatus(to) {
+  call({ action: 'docStatus', id: ED.doc.id, to: to }).then(function (r) {
+    if (!r.ok) return toast(r.error || 'Could not change the status', 5000);
+    ED.doc = r.doc; docsFetch(ED.kind, true).catch(function () {}); toast(to === 'Draft' ? 'Reopened' : 'Status: ' + to); renderEditor();
+  }).catch(function (e) { if (!e || e.message !== 'auth') toast('Could not reach the form service', 4000); });
+}
+function edHtml(data) { var d = data || ED.data, logo = (DOCS[ED.kind] && DOCS[ED.kind].logo) || ''; return ED.kind === 'minutes' ? minutesHtml(d, false, logo) : noticeHtml(d, logo); }
+function edPreview(html) {
+  var el = document.getElementById('dprev'); if (!el) return;
+  el.innerHTML = ''; var f = document.createElement('iframe'); f.title = 'Document preview'; f.className = 'dpv'; el.appendChild(f); f.srcdoc = html || edHtml();
+}
+document.addEventListener('input', function (e) { if (ED && e.target.closest && e.target.closest('#app') && e.target.id !== 'dnote' && e.target.id !== 'dcom') edField(e.target); });
+document.addEventListener('change', function (e) {
+  if (!ED || !e.target.closest || !e.target.closest('#app')) return;
+  var t = e.target;
+  if (t.tagName === 'SELECT' || t.type === 'checkbox' || t.type === 'date' || t.type === 'number') { edField(t); if (/^(m_type|m_present|m_quorum|m_met|rs_result_\d+)$/.test(t.id)) renderEditor(); }
+});
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-dnew],[data-dopen],[data-drestore],#dreg,#dback,#dsave,[data-dst],#ddel,[data-gen],[data-add],[data-rm],[data-mv],[data-ntype],#dcomb,#dvload,[data-vview],[data-vrest]');
+  if (!t) return;
+  var kind = VIEW === 'meetings' ? 'minutes' : 'notice';
+  if (t.hasAttribute('data-dnew')) { var k = t.getAttribute('data-dnew'); ED = { kind: k, doc: null, data: k === 'minutes' ? newMinutes() : newNotice(t.getAttribute('data-nt')), dirty: true }; DOCVERS = null; DOCDEL = ''; edStash(); renderEditor(); window.scrollTo(0, 0); return; }
+  if (t.hasAttribute('data-dopen')) { var d = DOCS[kind].docs.find(function (x) { return x.id === t.getAttribute('data-dopen'); }); if (d) openDoc(kind, d); return; }
+  if (t.hasAttribute('data-drestore')) { var st = local('msaoa_ed_' + kind); if (st) { ED = st; DOCVERS = null; renderEditor(); } return; }
+  if (t.id === 'dreg') return decisionsRegister();
+  if (t.id === 'dback') { if (ED && ED.dirty) edStash(); ED = null; renderDocs(kind); docsFetch(kind, true).then(function () { if (!ED && VIEW === (kind === 'minutes' ? 'meetings' : 'notices')) renderDocs(kind); }).catch(function () {}); return; }
+  if (t.id === 'dsave') return edSave();
+  if (t.hasAttribute('data-dst')) return edStatus(t.getAttribute('data-dst'));
+  if (t.id === 'ddel') {
+    if (!DOCDEL) { DOCDEL = '1'; renderEditor(); setTimeout(function () { if (DOCDEL) { DOCDEL = ''; if (ED) renderEditor(); } }, 4000); return; }
+    DOCDEL = '';
+    return call({ action: 'docDelete', id: ED.doc.id }).then(function (r) { if (!r.ok) return toast(r.error || 'Could not delete', 5000); edClear(ED.kind); var k2 = ED.kind; ED = null; DOCS[k2] = null; toast('Draft deleted'); renderDocs(k2); }).catch(function () { toast('Could not reach the form service', 4000); });
+  }
+  if (t.hasAttribute('data-gen')) {
+    var g = t.getAttribute('data-gen'), logo = DOCS[ED.kind] && DOCS[ED.kind].logo;
+    if (g === 'prev') return edPreview();
+    if (g === 'wa') return copy(ED.kind === 'minutes' ? waMinutes(ED.data) : waNotice(ED.data));
+    if (ED.dirty) toast('Note: the PDF uses your unsaved changes. Save to keep them.', 3500);
+    return printDoc(ED.kind === 'minutes' ? minutesHtml(ED.data, g === 'board', logo) : noticeHtml(ED.data, logo));
+  }
+  if (t.id === 'dcomb') {
+    var c = document.getElementById('dcom').value.trim(); if (!c) return;
+    return call({ action: 'docComment', id: ED.doc.id, text: c }).then(function (r) { if (!r.ok) return toast(r.error || 'Could not add', 4000); ED.doc.comments = r.doc.comments; renderEditor(); }).catch(function () { toast('Could not reach the form service', 4000); });
+  }
+  if (t.id === 'dvload') return call({ action: 'docVersions', id: ED.doc.id }).then(function (r) { if (!r.ok) return toast(r.error || 'Could not load', 4000); DOCVERS = r.versions; var el = document.getElementById('dvers'); if (el) el.innerHTML = versHtml(); });
+  if (t.hasAttribute('data-vview') || t.hasAttribute('data-vrest')) {
+    var v = Number(t.getAttribute('data-vview') || t.getAttribute('data-vrest')), rest = t.hasAttribute('data-vrest');
+    return call({ action: 'docVersions', id: ED.doc.id, v: v }).then(function (r) {
+      if (!r.ok) return toast(r.error || 'Could not load', 4000);
+      if (rest) { ED.data = r.data; ED.dirty = true; edStash(); renderEditor(); toast('v' + v + ' restored into the editor. Save to keep it.', 4000); var n = document.getElementById('dnote'); if (n) n.value = 'Restored v' + v; }
+      else edPreview(edHtml(r.data));
+    });
+  }
+  if (locked()) return;
+  var d2 = ED.data;
+  if (t.hasAttribute('data-ntype')) { var nt = t.getAttribute('data-ntype'), fresh = newNotice(nt); fresh.ref = d2.ref; fresh.ndate = d2.ndate; fresh.subject = d2.subject; fresh.signer = d2.signer; ED.data = fresh; }
+  else if (t.hasAttribute('data-add')) { var L = t.getAttribute('data-add'); d2[L] = d2[L] || []; d2[L].push({ items: { title: '', text: '', outcome: '' }, res: { text: '', result: 'Unanimous' }, actions: { task: '', owner: '', due: '', status: 'Open' }, facts: { k: '', v: '' }, agenda: '' }[L]); }
+  else if (t.hasAttribute('data-rm')) { var p = t.getAttribute('data-rm').split(':'); d2[p[0]].splice(Number(p[1]), 1); }
+  else if (t.hasAttribute('data-mv')) { var q = t.getAttribute('data-mv').split(':'), arr = d2[q[0]], i = Number(q[1]), j = i + Number(q[2]); if (j < 0 || j >= arr.length) return; var x = arr[i]; arr[i] = arr[j]; arr[j] = x; }
+  ED.dirty = true; edStash(); renderEditor();
+});
+document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; DOCS = {}; if (ED && ED.dirty) edStash(); ED = null; if (SESS) load(); };
 document.getElementById('logout').onclick = function () { logout(); };
 
 (function () {
