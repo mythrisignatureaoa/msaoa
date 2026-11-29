@@ -89,6 +89,36 @@
   .sumbar b { color:#e3c47a; font-size:20px; } .sumbar .btn { background:var(--gold); color:var(--navy); border-color:var(--gold); font-weight:700; padding:10px 16px; font-size:14px; }
   .sumbar .btn.ghost { background:transparent; color:#fff; border-color:#e3c47a; }
   .blkbtn { min-width:46px; justify-content:center; } .blkbtn.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#fff; }
+  .seg button { border:0; background:#fff; color:var(--navy); padding:8px 12px; font-size:13px; cursor:pointer; border-left:1px solid var(--line); }
+  .seg button:first-child { border-left:0; } .seg button.on { background:var(--navy); color:#fff; font-weight:700; }
+  .srbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0; }
+  .srbar input[type=search] { flex:1 1 240px; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:16px; }
+  .srbar select { padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+  .shown { display:inline-flex; gap:5px; align-items:center; }
+  .tw { overflow-x:auto; } .plate { font-family:ui-monospace,Menlo,Consolas,monospace; letter-spacing:.5px; white-space:nowrap; }
+  .btn.flatlink { font-weight:700; padding:4px 8px; } .none { background:#fbf6ea; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .fphead { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:flex-start; }
+  .fphead select { padding:7px 8px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .fpgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; margin-bottom:14px; }
+  .fpc { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }
+  .fpc h3 { font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:#a3791f; margin:0 0 8px; }
+  .fpc table.kv { border:0; margin-top:8px; } .fpc table.kv td { border:0; border-top:1px solid var(--line); padding:6px 4px; }
+  .fpc table.kv td.k { color:var(--muted); font-size:12px; width:42%; }
+  .own { padding:6px 0; border-bottom:1px dashed var(--line); } .own .acts { margin-top:4px; }
+  .vmb { background:var(--navy); color:#fff; font-size:10px; font-weight:800; padding:1px 4px; border-radius:3px; }
+  .reslist div { padding:4px 0; }
+  .seg { flex-wrap:wrap; }
+  @media (max-width:760px) {
+    .tw tr:first-child:has(th) { display:none; }
+    .tw tr { border:1px solid var(--line); border-radius:10px; margin-bottom:8px; padding:8px; }
+    .tw table { border:0; background:transparent; } .tw tr { background:#fff; }
+    .fpc table.kv { display:table; } .fpc table.kv tbody { display:table-row-group; } .fpc table.kv tr { display:table-row; padding:0; }
+    .fpc table.kv td { display:table-cell; width:auto; border-top:1px solid var(--line); padding:6px 4px; }
+    .fpc table.kv td.k { width:40%; }
+    .fphead .acts { width:100%; }
+  }
   @media (min-width:761px) { .qpanel { align-items:center; } .qbox { border-radius:14px; } }
   @media (max-width:760px) {
     thead { display:none; } table, tbody, tr, td { display:block; width:100%; }
@@ -183,7 +213,7 @@ function gate(msg) {
   document.getElementById('code').onkeydown = function (e) { if (e.key === 'Enter') verify(); };
   document.getElementById('code').oninput = function (e) { var d = e.target.value.replace(/\D/g, '').slice(0, 6); if (d !== e.target.value) e.target.value = d; if (d.length === 6) verify(); };
 }
-function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
+function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
 
 function load() {
   if (!Q) Q = local('msaoa_q');
@@ -493,7 +523,7 @@ document.addEventListener('input', function (e) {
 var VIEW = store('msaoa_view') || 'forms', MEM = null, MEDIT = null, MRM = '';
 function isAdmin() { return !!(DATA && DATA.me && /^admin$/i.test(DATA.me.role)); }
 function tabsHtml() {
-  var t = [['forms', 'Owner forms'], ['gbm', 'GBM register']];
+  var t = [['forms', 'Owner forms'], ['search', 'Search'], ['flat', 'Flats'], ['gbm', 'GBM register']];
   if (isAdmin()) t.push(['members', 'Board members']);
   return t.map(function (x) { return '<button class="tab' + (VIEW === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' + esc(x[1]) + (x[0] === 'members' ? '<span class="adm">Admin</span>' : '') + '</button>'; }).join('');
 }
@@ -503,6 +533,8 @@ function show() {
   renderTabs();
   if (VIEW === 'members') return loadMembers();
   if (VIEW === 'gbm') return renderGbm();
+  if (VIEW === 'search') return renderSearch();
+  if (VIEW === 'flat') return renderFlat();
   render();
 }
 function setView(v) { VIEW = v; store('msaoa_view', v); MEDIT = null; MRM = ''; show(); }
@@ -775,7 +807,168 @@ document.addEventListener('change', function (e) {
   gbmRead();
   if (/^(gquorum|gper)$/.test(e.target.id) || /^go_vm$/.test(e.target.id)) renderGbm();
 });
-document.getElementById('reload').onclick = function () { GDATA = null; if (SESS) load(); };
+// ---------- Search (vehicles, contacts) and Flat profile ----------
+var DIR = null, DIRP = null, SHOWNUM = false;
+var SR = local('msaoa_sr') || { mode: 'veh', q: '', vt: 'all', ct: 'all', blk: '' };
+var FP = store('msaoa_fp') || '';
+function dirFetch() {
+  if (DIR) return Promise.resolve(DIR);
+  if (DIRP) return DIRP;
+  DIRP = call({ action: 'directory' }).then(function (res) { DIRP = null; if (!res.ok) throw new Error(res.error || 'Could not load the owner details'); DIR = res; return res; },
+    function (e) { DIRP = null; throw e; });
+  return DIRP;
+}
+function dirWait(fn) {
+  if (DIR) return fn();
+  app.innerHTML = '<div class="panel"><p class="small">Loading owner details…</p></div>';
+  dirFetch().then(fn).catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<div class="panel"><p>' + esc(e.message || 'Could not reach the form service') + '</p><button class="btn" data-view="' + VIEW + '">Try again</button></div>'; });
+}
+function dFlat(f) { return DIR.flats.find(function (x) { return x.flat === f; }); }
+function normReg(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function fmtReg(s) { var r = normReg(s), m = /^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/.exec(r); return m ? [m[1], m[2], m[3], m[4]].filter(Boolean).join(' ') : String(s || ''); }
+function vType(t) { t = String(t || ''); var ev = /EV/.test(t); return (/Car/.test(t) ? 'Car' : /2W/.test(t) ? 'Two-wheeler' : ev ? 'EV' : '—') + (ev && !/^EV$/.test(t) ? ' · EV' : ''); }
+function mask(m) { m = String(m || ''); if (!m) return '—'; if (SHOWNUM) return esc(m); var d = m.replace(/\D/g, ''); return d.length < 6 ? '•••' : esc(d.slice(0, 2) + '•••••' + d.slice(-3)); }
+function maskE(e) { e = String(e || ''); if (!e) return '—'; if (SHOWNUM) return esc(e); var p = e.split('@'); return esc(p[0].slice(0, 3) + '•••@' + (p[1] || '')); }
+function callBtns(m) {
+  var d = String(m || '').replace(/\D/g, ''); if (d.length < 10) return '';
+  return '<a class="btn" href="tel:+' + waNum(d) + '">Call</a><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + waNum(d) + '">WhatsApp</a>';
+}
+function flatBtn(f) { return '<button class="btn flatlink" data-goflat="' + esc(f) + '">' + esc(f) + '</button>'; }
+function refs(v) { return String(v || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean); }
+var COMM = [['official', 'Notices'], ['billing', 'Invoices'], ['general', 'Updates'], ['emergency', 'Emergency alerts']];
+function gets(f, who) { var g = COMM.filter(function (c) { return refs(f.comm[c[0]].to).indexOf(who) >= 0; }).map(function (c) { return c[1]; }); return g.length ? g.join(', ') : '—'; }
+function srSave() { local('msaoa_sr', SR); }
+function seg(id, cur, opts) { return '<div class="seg" role="group">' + opts.map(function (o) { return '<button class="' + (cur === o[0] ? 'on' : '') + '" data-' + id + '="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>'; }
+function allVeh() { var a = []; DIR.flats.forEach(function (f) { f.veh.forEach(function (v) { if (v.reg || v.type) a.push({ f: f, v: v }); }); }); return a; }
+function allCon() {
+  var a = [];
+  DIR.flats.forEach(function (f) {
+    f.owners.forEach(function (o) { a.push({ f: f, k: 'own', name: o.name, rel: (f.owners.length > 1 && o.n > 1 ? 'Co-owner' : 'Owner') + (f.vm === o.n ? ' (Voting Member)' : ''), mob: o.wa || o.mob, gets: gets(f, String(o.n)) }); });
+    if (f.tenant.name || f.tenant.mob) a.push({ f: f, k: 'ten', name: f.tenant.name || 'Tenant', rel: 'Tenant' + (f.tenant.lease ? ' · lease to ' + f.tenant.lease : ''), mob: f.tenant.mob, gets: gets(f, 'Tenant') });
+    if (f.emerg.name || f.emerg.mob) a.push({ f: f, k: 'emg', name: f.emerg.name || 'Emergency contact', rel: 'Emergency contact' + (f.emerg.rel ? ' · ' + f.emerg.rel : ''), mob: f.emerg.mob, gets: 'Emergency alerts' });
+    f.res.forEach(function (r) { if (r.mob) a.push({ f: f, k: 'res', name: r.name, rel: 'Resident' + (r.rel ? ' · ' + r.rel : ''), mob: r.mob, gets: '—' }); });
+  });
+  return a;
+}
+function renderSearch() {
+  dirWait(function () {
+    var q = SR.q.trim(), h = '<div class="panel"><h2>Search</h2><div class="small">Find a vehicle or a person in seconds. Results come from the Flat &amp; Owner Details forms (' + DIR.flats.filter(function (f) { return f.status === 'Submitted'; }).length + ' of ' + DIR.flats.length + ' flats submitted).</div>' +
+      '<div class="srbar">' + seg('srm', SR.mode, [['veh', 'Vehicles'], ['con', 'Contacts']]) +
+      '<input type="search" id="srq" value="' + esc(SR.q) + '" placeholder="' + (SR.mode === 'veh' ? 'Vehicle number, e.g. 4521 or KA51' : 'Name, phone digits or flat, e.g. Revanna or B-207') + '" autocomplete="off" aria-label="Search">' +
+      (SR.mode === 'veh' ? seg('srvt', SR.vt, [['all', 'All'], ['car', 'Cars'], ['2w', 'Two-wheelers']]) : seg('srct', SR.ct, [['all', 'All'], ['own', 'Owners'], ['ten', 'Tenants'], ['emg', 'Emergency'], ['res', 'Residents']])) +
+      '<select id="srblk" aria-label="Block"><option value="">All blocks</option>' + ['A', 'B', 'C'].map(function (b) { return '<option' + (SR.blk === b ? ' selected' : '') + '>' + b + '</option>'; }).join('') + '</select>' +
+      '<label class="small shown"><input type="checkbox" id="srshow"' + (SHOWNUM ? ' checked' : '') + '> Show full numbers</label></div>';
+    h += '<div id="srres">' + srResults() + '</div></div>';
+    app.innerHTML = h;
+    var i = document.getElementById('srq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length);
+  });
+}
+function srResults() {
+  var q = SR.q.trim(), blkOk = function (f) { return !SR.blk || f.block === SR.blk; };
+  if (SR.mode === 'veh') {
+    var all = allVeh(), nq = normReg(q), lq = q.toLowerCase();
+    var list = all.filter(function (x) {
+      if (!blkOk(x.f)) return false;
+      if (SR.vt === 'car' && !/Car/.test(x.v.type)) return false;
+      if (SR.vt === '2w' && !/2W/.test(x.v.type)) return false;
+      if (!q) return !!SR.blk;
+      return (nq && normReg(x.v.reg).indexOf(nq) >= 0) || (lq.length > 2 && (x.v.make + ' ' + x.v.user).toLowerCase().indexOf(lq) >= 0) || normReg(x.f.flat) === nq;
+    });
+    if (!q && !SR.blk) return '<p class="small">' + all.length + ' vehicles registered (' + all.filter(function (x) { return /Car/.test(x.v.type); }).length + ' cars, ' + all.filter(function (x) { return /2W/.test(x.v.type); }).length + ' two-wheelers). Type any part of the number (last 4 digits, state code or full plate), or choose a block to list all its vehicles.</p>';
+    if (!list.length) return '<div class="none"><b>No match for “' + esc(q) + '”.</b><br><span class="small">The vehicle may not be listed in the owner\'s form yet. Check the number with security and ask the flat to add it.</span></div>';
+    return '<p class="small">' + list.length + (list.length === 1 ? ' match' : ' matches') + '</p><div class="tw"><table><tr><th>Vehicle</th><th>Type</th><th>Flat</th><th>Belongs to</th><th>Parking</th><th></th></tr>' + list.slice(0, 200).map(function (x) {
+      var f = x.f, v = x.v, o = f.owners[0] || {};
+      return '<tr><td><b class="plate">' + esc(fmtReg(v.reg) || '—') + '</b></td><td>' + esc(vType(v.type)) + (v.make ? '<div class="small">' + esc(v.make) + '</div>' : '') + '</td><td>' + flatBtn(f.flat) + '</td>' +
+        '<td>' + esc(v.user || o.name || '—') + '<div class="small">' + (f.occ === 'Rented' ? 'Rented flat' : 'Owner: ' + esc(o.name || '—')) + '</div></td><td>' + esc(v.slot || '—') + (v.sticker ? '<div class="small">Sticker ' + esc(v.sticker) + '</div>' : '') + '</td>' +
+        '<td><div class="acts">' + callBtns(f.occ === 'Rented' && f.tenant.mob ? f.tenant.mob : (o.wa || o.mob)) + '</div></td></tr>';
+    }).join('') + '</table></div>';
+  }
+  var cl = allCon(), lq2 = q.toLowerCase(), dq = q.replace(/\D/g, ''), fq = normReg(q);
+  var res = cl.filter(function (c) {
+    if (!blkOk(c.f)) return false;
+    if (SR.ct !== 'all' && c.k !== SR.ct) return false;
+    if (!q) return !!SR.blk;
+    return c.name.toLowerCase().indexOf(lq2) >= 0 || (dq.length >= 3 && String(c.mob).replace(/\D/g, '').indexOf(dq) >= 0) || normReg(c.f.flat) === fq;
+  });
+  if (!q && !SR.blk) return '<p class="small">' + cl.filter(function (c) { return c.k === 'own'; }).length + ' owners, ' + cl.filter(function (c) { return c.k === 'ten'; }).length + ' tenants and ' + cl.filter(function (c) { return c.k === 'emg'; }).length + ' emergency contacts on file. Type a name, part of a phone number or a flat number, or choose a block.</p>';
+  if (!res.length) return '<div class="none"><b>No match for “' + esc(q) + '”.</b></div>';
+  return '<p class="small">' + res.length + (res.length === 1 ? ' match' : ' matches') + '</p><div class="tw"><table><tr><th>Name</th><th>Relation</th><th>Flat</th><th>Phone</th><th>Gets</th><th></th></tr>' + res.slice(0, 200).map(function (c) {
+    return '<tr><td><b>' + esc(c.name) + '</b></td><td>' + esc(c.rel) + '</td><td>' + flatBtn(c.f.flat) + '</td><td>' + mask(c.mob) + '</td><td class="small">' + esc(c.gets) + '</td><td><div class="acts">' + callBtns(c.mob) + '</div></td></tr>';
+  }).join('') + '</table></div><p class="small">“Gets” shows what each flat chose: who receives notices, invoices, updates and emergency alerts, so the Board messages the right person.</p>';
+}
+function srRedraw() { var el = document.getElementById('srres'); if (el) el.innerHTML = srResults(); }
+
+// ----- Flat profile -----
+function ownName(f, x) { if (x === 'Tenant') return 'Tenant' + (f.tenant.name ? ' (' + f.tenant.name + ')' : ''); var o = f.owners.find(function (p) { return String(p.n) === x; }); return o ? o.name : 'Owner ' + x; }
+function toNames(f, k) { var r = refs(f.comm[k].to); return r.length ? r.map(function (x) { return esc(ownName(f, x)); }).join(', ') + (f.comm[k].contact ? '<div class="small">' + esc(f.comm[k].contact) + '</div>' : '') : '<span class="small">Not set</span>'; }
+function kv(k, v) { return '<tr><td class="k">' + k + '</td><td>' + (v === '' || v == null ? '<span class="small">—</span>' : v) + '</td></tr>'; }
+function chipP(cls, t) { return '<span class="pill ' + cls + '">' + t + '</span>'; }
+function renderFlat() {
+  dirWait(function () {
+    var list = DIR.flats.map(function (x) { return x.flat; });
+    if (list.indexOf(FP) < 0) FP = list[0];
+    var f = dFlat(FP), i = list.indexOf(FP), base = byFlat(FP) || {};
+    var iss = (DATA.issues || []).filter(function (x) { return x.flat === FP; }), openI = iss.filter(function (x) { return !x.handled; });
+    var sub = f.status === 'Submitted';
+    var chips = chipP(sub ? 'p-sub' : f.status === 'Opened' ? 'p-open' : 'p-not', 'Form ' + esc(f.status.toLowerCase())) +
+      (sub ? chipP(/^y/i.test(f.signed) ? 'p-sub' : 'p-open', /^y/i.test(f.signed) ? 'Signed copy received' : 'Signed copy pending') : '') +
+      (f.occ ? chipP('p-not', esc(f.occ)) : '') +
+      (f.owners.length ? chipP(f.vm ? 'p-sub' : 'p-open', f.vm ? 'Voting Member set' : 'Voting Member not set') : '') +
+      (openI.length ? chipP('p-lock', openI.length + ' open issue' + (openI.length > 1 ? 's' : '')) : '');
+    var h = '<div class="panel"><div class="fphead"><div><h2>Flat ' + esc(f.flat) + '</h2><div class="small">Block ' + esc(f.block) + (f.floor ? ' · ' + esc(f.floor) + ' floor' : '') + (f.sba ? ' · ' + Number(f.sba).toLocaleString('en-IN') + ' sq.ft' : '') + '</div></div>' +
+      '<div class="acts"><button class="btn" data-fpnav="-1"' + (i <= 0 ? ' disabled' : '') + ' aria-label="Previous flat">‹ Previous</button><select id="fpsel" aria-label="Choose flat">' + list.map(function (x) { return '<option' + (x === FP ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select><button class="btn" data-fpnav="1"' + (i >= list.length - 1 ? ' disabled' : '') + ' aria-label="Next flat">Next ›</button>' +
+      '<label class="small shown"><input type="checkbox" id="fpshow"' + (SHOWNUM ? ' checked' : '') + '> Show full numbers</label></div></div><div class="chips">' + chips + '</div></div>';
+    if (!sub && !f.owners.length) h += '<div class="panel"><p>This flat has not submitted the Flat &amp; Owner Details form yet, so there are no details on file.</p></div>';
+    var owners = f.owners.map(function (o) {
+      return '<div class="own"><b>' + esc(o.name) + '</b>' + (f.vm === o.n ? ' <span class="vmb">VM</span>' : '') + (o.resides ? ' <span class="small">· ' + (/^y/i.test(o.resides) ? 'lives in the flat' : 'does not live in the flat') + '</span>' : '') +
+        '<div class="small">' + mask(o.mob) + (o.wa && o.wa !== o.mob ? ' · WhatsApp ' + mask(o.wa) : '') + ' · ' + maskE(o.email) + '</div><div class="acts">' + callBtns(o.wa || o.mob) + '</div></div>';
+    }).join('');
+    var c1 = '<div class="fpc"><h3>Owners</h3>' + (owners || '<span class="small">No owners on file</span>') + '<table class="kv">' +
+      kv('Sale deed no.', esc(f.deed)) + kv('Possession / registration', esc(f.poss)) + (f.alt ? kv('Alternate voter', esc(ownName(f, f.alt))) : '') + (f.outstation ? kv('Outstation address', esc(f.outstation)) : '') + '</table></div>';
+    var c2 = '<div class="fpc"><h3>Who receives what</h3><table class="kv">' + COMM.map(function (c) { return kv(c[1] === 'Updates' ? 'General updates' : c[1] === 'Notices' ? 'Official notices' : c[1], toNames(f, c[0])); }).join('') +
+      kv('On NoBrokerHood', refs(f.nbh).length ? refs(f.nbh).map(function (x) { return esc(ownName(f, x)); }).join(', ') : '') + '</table></div>';
+    var res = f.res.map(function (r) { return '<div>' + esc(r.name) + ' <span class="small">· ' + esc([r.rel, r.age].filter(Boolean).join(' · ')) + (r.mob ? ' · ' + mask(r.mob) : '') + '</span></div>'; }).join('');
+    var c3 = '<div class="fpc"><h3>Residents</h3><table class="kv">' + kv('Occupancy', esc(f.occ + (f.occOther ? ' (' + f.occOther + ')' : ''))) + kv('People living here', esc(f.total)) +
+      (f.occ === 'Rented' || f.tenant.name ? kv('Tenant', esc(f.tenant.name) + (f.tenant.mob ? '<div class="small">' + mask(f.tenant.mob) + '</div><div class="acts">' + callBtns(f.tenant.mob) + '</div>' : '')) + kv('Lease ends', esc(f.tenant.lease)) : '') +
+      kv('Needs help to evacuate', esc(f.evac)) + '</table>' + (res ? '<div class="reslist">' + res + '</div>' : '') + '</div>';
+    var veh = f.veh.map(function (v) { return '<div><b class="plate">' + esc(fmtReg(v.reg) || '—') + '</b> <span class="small">· ' + esc(vType(v.type)) + (v.make ? ' · ' + esc(v.make) : '') + (v.user ? ' · ' + esc(v.user) : '') + (v.slot ? ' · slot ' + esc(v.slot) : '') + (v.sticker ? ' · sticker ' + esc(v.sticker) : '') + '</span></div>'; }).join('');
+    var c4 = '<div class="fpc"><h3>Vehicles and parking</h3>' + (veh || '<span class="small">No vehicles listed</span>') + '<table class="kv">' + kv('Parking slot(s) per sale deed', esc(f.parking)) + kv('Interested in EV charging', esc(f.ev)) + '</table></div>';
+    var c5 = '<div class="fpc"><h3>Emergency, help and pets</h3><table class="kv">' +
+      kv('Emergency contact', f.emerg.name || f.emerg.mob ? esc(f.emerg.name) + (f.emerg.rel ? ' <span class="small">(' + esc(f.emerg.rel) + ')</span>' : '') + '<div class="small">' + mask(f.emerg.mob) + '</div><div class="acts">' + callBtns(f.emerg.mob) + '</div>' : '') +
+      kv('Domestic help / driver', esc(f.help.type) + (f.help.names ? '<div class="small">' + esc(f.help.names) + '</div>' : '')) + kv('Pets', esc(f.pets + (f.petsOther ? ': ' + f.petsOther : ''))) + '</table></div>';
+    var c6 = '<div class="fpc"><h3>Activity</h3><table class="kv">' + kv('Form', esc(f.status) + (f.submitted ? ' · ' + esc(f.submitted) : '') + (/^y/i.test(f.locked) ? ' · locked' : '')) +
+      kv('Signed copy', /^y/i.test(f.signed) ? 'Received' + (f.receivedOn ? ' · ' + esc(f.receivedOn) : '') : (sub ? 'Not received yet' : '')) +
+      kv('Issues (last 7 days)', iss.length ? iss.map(function (x) { return '<div>' + esc(x.kind) + ' · ' + (x.handled ? '<span class="small">handled</span>' : '<b>open</b>') + '</div>'; }).join('') : 'None') + '</table></div>';
+    h += '<div class="fpgrid">' + c1 + c2 + c3 + c4 + c5 + c6 + '</div>';
+    var o1 = f.owners[0] || {};
+    h += '<div class="panel acts">' + (sub ? '<button class="btn pri" data-fppdf="' + esc(f.flat) + '">Open form PDF</button>' : '') +
+      ((o1.wa || o1.mob) ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + waNum(o1.wa || o1.mob) + '">WhatsApp owner</a>' : '') +
+      (base.preview ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(base.preview) + '">View form (read-only)</a>' : '') +
+      '<button class="btn" data-view="search">Back to search</button></div>';
+    app.innerHTML = h;
+  });
+}
+function goFlat(f) { FP = f; store('msaoa_fp', f); setView('flat'); window.scrollTo(0, 0); }
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-srm],[data-srvt],[data-srct],[data-goflat],[data-fpnav],[data-fppdf]');
+  if (!t) return;
+  if (t.hasAttribute('data-goflat')) return goFlat(t.getAttribute('data-goflat'));
+  if (t.hasAttribute('data-fppdf')) return openPdf([t.getAttribute('data-fppdf')]);
+  if (t.hasAttribute('data-fpnav')) { var l = DIR.flats.map(function (x) { return x.flat; }), j = l.indexOf(FP) + Number(t.getAttribute('data-fpnav')); if (j >= 0 && j < l.length) { FP = l[j]; store('msaoa_fp', FP); renderFlat(); } return; }
+  if (t.hasAttribute('data-srm')) { SR.mode = t.getAttribute('data-srm'); SR.q = ''; }
+  if (t.hasAttribute('data-srvt')) SR.vt = t.getAttribute('data-srvt');
+  if (t.hasAttribute('data-srct')) SR.ct = t.getAttribute('data-srct');
+  srSave(); renderSearch();
+});
+document.addEventListener('input', function (e) { if (e.target.id === 'srq') { SR.q = e.target.value; srSave(); srRedraw(); } });
+document.addEventListener('change', function (e) {
+  var t = e.target;
+  if (t.id === 'srblk') { SR.blk = t.value; srSave(); srRedraw(); }
+  else if (t.id === 'srshow') { SHOWNUM = t.checked; srRedraw(); }
+  else if (t.id === 'fpshow') { SHOWNUM = t.checked; renderFlat(); }
+  else if (t.id === 'fpsel') { FP = t.value; store('msaoa_fp', FP); renderFlat(); }
+});
+document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; if (SESS) load(); };
 document.getElementById('logout').onclick = function () { logout(); };
 
 (function () {
