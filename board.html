@@ -80,6 +80,15 @@
   .mgrid input, .mgrid select { padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; font-weight:400; background:#fff; }
   .role-a { background:#8a6516; color:#fff; } .role-b { background:#e8ecf4; color:var(--navy); }
   .btn.danger { color:var(--red); border-color:#f1b8b2; } .btn.danger.sure { background:var(--red); color:#fff; border-color:var(--red); }
+  .gopt { display:flex; flex-direction:column; gap:8px; font-size:14px; }
+  .gopt label { display:flex; gap:8px; align-items:center; font-weight:400; font-size:14px; }
+  .gopt input[type=checkbox] { width:18px; height:18px; }
+  .agrow { display:flex; gap:6px; align-items:center; margin-bottom:6px; }
+  .agrow input { flex:1; padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+  .sumbar { background:var(--navy); color:#fff; border-radius:10px; padding:14px 16px; display:flex; flex-wrap:wrap; gap:18px; align-items:center; justify-content:space-between; }
+  .sumbar b { color:#e3c47a; font-size:20px; } .sumbar .btn { background:var(--gold); color:var(--navy); border-color:var(--gold); font-weight:700; padding:10px 16px; font-size:14px; }
+  .sumbar .btn.ghost { background:transparent; color:#fff; border-color:#e3c47a; }
+  .blkbtn { min-width:46px; justify-content:center; } .blkbtn.on { background:var(--navy); color:#fff; border-color:var(--navy); }
   @media (min-width:761px) { .qpanel { align-items:center; } .qbox { border-radius:14px; } }
   @media (max-width:760px) {
     thead { display:none; } table, tbody, tr, td { display:block; width:100%; }
@@ -484,7 +493,7 @@ document.addEventListener('input', function (e) {
 var VIEW = store('msaoa_view') || 'forms', MEM = null, MEDIT = null, MRM = '';
 function isAdmin() { return !!(DATA && DATA.me && /^admin$/i.test(DATA.me.role)); }
 function tabsHtml() {
-  var t = [['forms', 'Owner forms']];
+  var t = [['forms', 'Owner forms'], ['gbm', 'GBM register']];
   if (isAdmin()) t.push(['members', 'Board members']);
   return t.map(function (x) { return '<button class="tab' + (VIEW === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' + esc(x[1]) + (x[0] === 'members' ? '<span class="adm">Admin</span>' : '') + '</button>'; }).join('');
 }
@@ -493,6 +502,7 @@ function show() {
   if (VIEW === 'members' && !isAdmin()) VIEW = 'forms';
   renderTabs();
   if (VIEW === 'members') return loadMembers();
+  if (VIEW === 'gbm') return renderGbm();
   render();
 }
 function setView(v) { VIEW = v; store('msaoa_view', v); MEDIT = null; MRM = ''; show(); }
@@ -585,7 +595,187 @@ document.addEventListener('change', function (e) {
     if (o) { document.getElementById('mname').value = o.name; if (o.email) document.getElementById('memail').value = o.email; }
   }
 });
-document.getElementById('reload').onclick = function () { if (SESS) load(); };
+
+// ---------- GBM attendance register ----------
+var GBM = null, GDATA = null;
+function gbmDefaults() {
+  var b = (DATA && DATA.board) || [];
+  var so = b.filter(function (m) { return /^(President|Secretary)$/.test(m.designation); }).map(function (m) { return m.designation; });
+  return { type: 'General Body Meeting', date: '', time: '15:00', venue: 'Clubhouse, Mythri Signature', agenda: [''], quorum: 30, note: '',
+    contact: true, email: true, vm: true, proxy: false, timein: false, fill: true, signoff: so, blocks: ['A', 'B', 'C'], per: 14 };
+}
+function gbmLoad() { var g = local('msaoa_gbm'); GBM = Object.assign(gbmDefaults(), g || {}); if (!GBM.agenda || !GBM.agenda.length) GBM.agenda = ['']; }
+function gbmSave() { local('msaoa_gbm', GBM); }
+function gbmRead() {
+  var q = function (id) { var e = document.getElementById(id); return e ? e : null; };
+  if (!q('gtype')) return;
+  GBM.type = q('gtype').value; GBM.date = q('gdate').value; GBM.time = q('gtime').value; GBM.venue = q('gvenue').value.trim();
+  GBM.quorum = Math.max(1, Math.min(100, Number(q('gquorum').value) || 30)); GBM.note = q('gnote').value.trim(); GBM.per = Number(q('gper').value) || 14;
+  GBM.agenda = [].map.call(document.querySelectorAll('[data-ag]'), function (e) { return e.value; });
+  ['contact', 'email', 'vm', 'proxy', 'timein', 'fill'].forEach(function (k) { var e = q('go_' + k); if (e) GBM[k] = e.checked; });
+  GBM.signoff = [].filter.call(document.querySelectorAll('[data-so]'), function (e) { return e.checked; }).map(function (e) { return e.getAttribute('data-so'); });
+  gbmSave();
+}
+function gbmFlats() { return DATA.flats.filter(function (f) { return GBM.blocks.indexOf(String(f.block || f.flat.charAt(0))) >= 0; }); }
+function gbmPages(n) { var first = Math.max(3, GBM.per - 9); return n <= first ? 1 : 1 + Math.ceil((n - first) / GBM.per); }
+function renderGbm() {
+  if (!GBM) gbmLoad();
+  var o = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + esc(l || v) + '</option>'; };
+  var chk = function (k, l) { return '<label><input type="checkbox" id="go_' + k + '"' + (GBM[k] ? ' checked' : '') + '> ' + esc(l) + '</label>'; };
+  var board = (DATA.board || []);
+  var h = '<div class="panel"><h2>GBM attendance register</h2><div class="small">Fill in the meeting details, choose what to include, and create the printable register. Owner names, Voting Members and contacts come live from the Owner Register.</div></div>';
+  h += '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start"><div class="panel" style="flex:999 1 520px;min-width:0"><h2>1. Meeting details</h2><div class="mgrid">' +
+    '<label>Meeting type<select id="gtype">' + ['General Body Meeting', 'Emergency General Body Meeting', 'Annual General Body Meeting', 'Special General Body Meeting'].map(function (t) { return o(t, t, GBM.type); }).join('') + '</select></label>' +
+    '<label>Venue<input id="gvenue" value="' + esc(GBM.venue) + '"></label>' +
+    '<label>Date<input id="gdate" type="date" value="' + esc(GBM.date) + '"></label>' +
+    '<label>Time<input id="gtime" type="time" value="' + esc(GBM.time) + '"></label></div>' +
+    '<div style="font-size:12px;font-weight:700;margin:6px 0">Agenda</div>' +
+    GBM.agenda.map(function (a, i) { return '<div class="agrow"><span class="small" style="width:18px">' + (i + 1) + '.</span><input data-ag="' + i + '" value="' + esc(a) + '" placeholder="Agenda item"><button class="btn danger" data-agdel="' + i + '" aria-label="Remove agenda item ' + (i + 1) + '">✕</button></div>'; }).join('') +
+    '<button class="btn" id="gagadd">+ Add agenda item</button>' +
+    '<div class="mgrid"><label>Quorum (% of all 130 units)<input id="gquorum" type="number" min="1" max="100" value="' + esc(GBM.quorum) + '"></label>' +
+    '<label>Quorum needed<input disabled value="' + Math.ceil(DATA.flats.length * GBM.quorum / 100) + ' of ' + DATA.flats.length + ' units"></label></div>' +
+    '<div class="mgrid" style="grid-template-columns:1fr"><label>Note under the title (optional)<input id="gnote" value="' + esc(GBM.note) + '" placeholder="e.g. Proxies must carry the owner\'s signed authorisation"></label></div></div>';
+  h += '<div class="panel" style="flex:1 1 300px;min-width:0"><h2>2. What to include</h2><div class="gopt"><b style="font-size:12px">Columns</b>' +
+    chk('contact', 'Contact number') + chk('email', 'Email') + chk('vm', 'Voting Member badge (VM / VM*)') + chk('proxy', 'Owner / Proxy tick boxes') + chk('timein', 'Time in') +
+    '<span class="small">Unit, owner names, attendee name and signature are always included.</span>' +
+    '<b style="font-size:12px;margin-top:6px">Sections</b>' + chk('fill', '"To be filled at the meeting" box') +
+    '<b style="font-size:12px;margin-top:6px">Sign-off by</b>' +
+    (board.length ? board.map(function (m) { return '<label><input type="checkbox" data-so="' + esc(m.designation) + '"' + (GBM.signoff.indexOf(m.designation) >= 0 ? ' checked' : '') + '> ' + esc(m.designation) + ' · ' + esc(m.name) + '</label>'; }).join('') : '<span class="small">No Board members list yet.</span>') +
+    '<b style="font-size:12px;margin-top:6px">Blocks</b><div class="acts">' + ['A', 'B', 'C'].map(function (b) { return '<button class="btn blkbtn' + (GBM.blocks.indexOf(b) >= 0 ? ' on' : '') + '" data-gblk="' + b + '" aria-pressed="' + (GBM.blocks.indexOf(b) >= 0) + '">' + b + '</button>'; }).join('') + '</div>' +
+    '<div class="mgrid" style="grid-template-columns:1fr"><label>Rows per page<select id="gper">' + o(14, '14 (A4, room to sign)', GBM.per) + o(18, '18 (compact)', GBM.per) + o(10, '10 (large writing space)', GBM.per) + '</select></label></div></div></div></div>';
+  var fl = gbmFlats(), novm = fl.filter(function (f) { return !f.vm; }).length;
+  h += '<div class="sumbar"><div style="display:flex;gap:22px;flex-wrap:wrap"><div><b>' + fl.length + '</b><div class="small" style="color:#d9dee8">units</div></div><div><b>' + gbmPages(fl.length) + '</b><div class="small" style="color:#d9dee8">A4 pages</div></div>' +
+    (GBM.vm ? '<div><b id="gnovm">–</b><div class="small" style="color:#d9dee8">flats with no Voting Member (VM*)</div></div>' : '') + '</div>' +
+    '<div class="acts"><button class="btn ghost" id="gprev">Preview page 1</button><button class="btn" id="gpdf">Create PDF</button></div></div>' +
+    '<p class="small">The register opens in a new tab with the print window: choose "Save as PDF" or print directly. Meeting details are remembered on this device.</p><div id="gpv"></div>';
+  app.innerHTML = h;
+  if (GDATA && GBM.vm) document.getElementById('gnovm').textContent = gbmRows().filter(function (f) { return !f.vm; }).length;
+}
+function gbmRows() { return GDATA.flats.filter(function (f) { return GBM.blocks.indexOf(String(f.block)) >= 0; }); }
+function gbmFetch() {
+  if (GDATA) return Promise.resolve(GDATA);
+  return call({ action: 'gbm' }).then(function (res) { if (!res.ok) throw new Error(res.error || 'Could not load the register data'); GDATA = res; return res; });
+}
+function fmtDate(d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ''; var x = new Date(d + 'T00:00:00'); return x.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(/^(\w+) /, '$1, '); }
+function fmtTime(t) { var m = /^(\d{1,2}):(\d{2})/.exec(t || ''); if (!m) return ''; var h = +m[1], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + m[2] + ' ' + ap; }
+function gbmDoc(onlyFirst) {
+  var E = esc, rows = gbmRows(), total = GDATA.flats.length, need = Math.ceil(total * GBM.quorum / 100);
+  var agenda = GBM.agenda.map(function (a) { return a.trim(); }).filter(Boolean);
+  var yr = /^\d{4}/.test(GBM.date) ? GBM.date.slice(0, 4) : '';
+  var cols = [['Unit', 6], ['Owner name(s)', 24]];
+  if (GBM.contact) cols.push(['Contact number', 11]);
+  if (GBM.email) cols.push(['Email', 19]);
+  cols.push(['Attendee name', 16]);
+  if (GBM.proxy) cols.push(['Owner / Proxy', 8]);
+  if (GBM.timein) cols.push(['Time in', 6]);
+  cols.push(['Signature', 16]);
+  var tw = cols.reduce(function (s, c) { return s + c[1]; }, 0);
+  var TH = '<tr>' + cols.map(function (c) { return '<th style="width:' + (100 * c[1] / tw).toFixed(1) + '%">' + c[0] + '</th>'; }).join('') + '</tr>';
+  var row = function (f) {
+    var own = f.owners.length ? f.owners : [{ name: '', mob: '', email: '' }];
+    var names = own.map(function (p, k) { var tag = !GBM.vm ? '' : (f.vm === k + 1 ? ' <span class="vm">VM</span>' : (!f.vm && k === 0 ? ' <span class="vm d">VM*</span>' : '')); return '<div class="' + (k ? 'nm2' : 'nm') + '">' + E(p.name) + tag + '</div>'; }).join('');
+    var seen = {}, col = function (k) { return own.map(function (p) { var v = p[k]; if (!v || seen[k + v]) return '<div>&nbsp;</div>'; seen[k + v] = 1; return '<div>' + E(v) + '</div>'; }).join(''); };
+    var t = '<tr><td class="u">' + E(f.flat) + '</td><td>' + names + '</td>';
+    if (GBM.contact) t += '<td class="ct">' + col('mob') + '</td>';
+    if (GBM.email) t += '<td class="em">' + col('email') + '</td>';
+    t += '<td></td>';
+    if (GBM.proxy) t += '<td class="px"><div><span class="bx"></span> Owner</div><div><span class="bx"></span> Proxy</div></td>';
+    if (GBM.timein) t += '<td></td>';
+    return t + '<td></td></tr>';
+  };
+  var first = Math.max(3, GBM.per - 9), pages = [rows.slice(0, first)];
+  for (var i = first; i < rows.length; i += GBM.per) pages.push(rows.slice(i, i + GBM.per));
+  var NP = pages.length;
+  var blocksTxt = GBM.blocks.length < 3 ? ' · Block' + (GBM.blocks.length > 1 ? 's ' : ' ') + GBM.blocks.join(', ') : '';
+  var sig = (DATA.board || []).filter(function (m) { return GBM.signoff.indexOf(m.designation) >= 0; });
+  var sigs = sig.length ? '<div class="sigs">' + sig.map(function (m) { return '<div><b>' + E(m.name) + '</b><br>' + E(m.designation) + '</div>'; }).join('') + '</div>' : '';
+  var lh = '<div class="lh"><img src="' + GDATA.logo + '" alt=""><div><div class="brand">MYTHRI <i>Signature</i></div><div class="aoa">APARTMENT OWNERS ASSOCIATION</div>' +
+    '<div class="tag">Relaxation and Retreat Lifestyle</div><div class="rera"><b>RERA Reg No:</b> PRM/KA/RERA/1251/446/PR/191022/005342</div>' +
+    '<div class="addr">Sy. No. 55/2, Halanayakanahalli Village, Varthur Hobli, near Sarjapur Road, Bengaluru, Karnataka - 560035<br>Email: mythrisignatureaoa@gmail.com &nbsp;|&nbsp; Phone: +91 74117 64461</div></div></div>';
+  var bar = '<div class="bar">ATTENDANCE REGISTER &nbsp;|&nbsp; <i>' + E(GBM.type) + (yr ? ' ' + yr : '') + E(blocksTxt) + '</i></div>';
+  var det = '<div class="det"><div class="mt"><table class="kv"><tr><td class="k">Date</td><td>' + (E(fmtDate(GBM.date)) || '&nbsp;') + '</td></tr><tr><td class="k">Time</td><td>' + (E(fmtTime(GBM.time)) || '&nbsp;') + '</td></tr>' +
+    '<tr><td class="k">Venue</td><td>' + E(GBM.venue) + '</td></tr>' + (agenda.length ? '<tr><td class="k">Agenda</td><td>' + agenda.map(function (a, i) { return (agenda.length > 1 ? (i + 1) + '. ' : '') + E(a); }).join('<br>') + '</td></tr>' : '') + '</table></div>' +
+    (GBM.fill ? '<div class="fill"><div class="fh">TO BE FILLED AT THE MEETING</div><table class="ft2">' +
+      '<tr><td>Total units (members)</td><td>' + total + '</td></tr><tr><td>Quorum required (' + GBM.quorum + '% of members)</td><td>' + need + ' units</td></tr>' +
+      '<tr><td>Number of units / owners present</td><td></td></tr><tr><td class="in">In person &nbsp;/&nbsp; By proxy</td><td class="c">/</td></tr>' +
+      '<tr><td>Attendance percentage</td><td class="r">%</td></tr><tr><td>Quorum</td><td><span class="bx"></span> Met &nbsp;&nbsp; <span class="bx"></span> Not met</td></tr>' +
+      '<tr><td>Time quorum confirmed</td><td></td></tr></table>' + sigs + '</div>' : (sigs ? '<div class="fill">' + sigs + '</div>' : '')) + '</div>';
+  var note = (GBM.vm ? '<div class="note"><span class="vm">VM</span> Voting Member as nominated by the owners in the Flat &amp; Owner Details Form. <span class="vm d">VM*</span> not nominated yet: the first-named owner is treated as the Voting Member. One vote per unit.</div>' : '') +
+    (GBM.note ? '<div class="note"><b>Note:</b> ' + E(GBM.note) + '</div>' : '');
+  var foot = function (p) { return '<div class="ft">Mythri Signature Apartment Owners Association | RERA No: PRM/KA/RERA/1251/446/PR/191022/005342 | Page ' + p + ' of ' + NP + '</div>'; };
+  var body = '';
+  pages.forEach(function (pg, k) {
+    if (onlyFirst && k) return;
+    body += '<div class="page">' + (k === 0 ? lh + bar + det + note : '') + '<table class="reg">' + TH + pg.map(row).join('') + '</table>' + foot(k + 1) + '</div>';
+  });
+  var rh = GBM.per >= 18 ? 23 : (GBM.per <= 10 ? 44 : 31);
+  var css = '@page{size:A4 landscape;margin:9mm 12mm 8mm} body{font-family:Arial,Helvetica,sans-serif;color:#222;margin:0;font-size:8pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.page{page-break-after:always;position:relative;min-height:183mm} .page:last-child{page-break-after:auto}' +
+    '.lh{display:flex;gap:14px;align-items:center} .lh img{width:78px;height:78px}' +
+    '.brand{font-size:21pt;font-weight:800;color:#1f2a44;letter-spacing:.5px} .brand i{font-family:Georgia,"Times New Roman",serif;color:#c49a3a;font-weight:700}' +
+    '.aoa{font-weight:800;color:#1f2a44;font-size:10pt;letter-spacing:.4px} .tag{font-family:Georgia,serif;font-style:italic;color:#c49a3a;font-size:9pt}' +
+    '.rera{font-size:7.4pt;margin-top:2px} .rera b{color:#8a1c12} .addr{font-size:7.2pt;color:#444}' +
+    '.bar{background:#1f2a44;color:#fff;font-weight:800;font-size:12pt;padding:6px 12px;margin:8px 0} .bar i{font-family:Georgia,serif;color:#e3c47a;font-weight:700}' +
+    '.det{display:flex;gap:14px} .mt{flex:1;background:#fbf6ea;border:1px solid #e3ddcf;padding:6px 10px} .kv td{border:0;padding:5px 6px;font-size:8.6pt;vertical-align:top} .kv td.k{color:#a3791f;font-weight:700;width:60px}' +
+    '.fill{flex:1} .fh{font-weight:800;color:#1f2a44;font-size:8.6pt;margin-bottom:3px} .ft2{width:100%;border-collapse:collapse} .ft2 td{border:1px solid #e3ddcf;padding:3px 6px;font-size:7.8pt;background:#fbf6ea} .ft2 td:first-child{font-weight:700;width:62%} .ft2 td.in{padding-left:16px} .c{text-align:center} .r{text-align:right}' +
+    '.sigs{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:22px} .sigs div{flex:1 1 28%;border-top:1px solid #333;font-size:7.2pt;padding-top:2px;margin-top:14px}' +
+    '.note{font-size:7.4pt;color:#444;margin:6px 0 4px}' +
+    '.reg{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:4px} .reg th{background:#1f2a44;color:#fff;text-align:left;font-size:7.8pt;padding:5px 6px}' +
+    '.reg td{border:1px solid #d4cfc4;padding:3px 6px;height:' + rh + 'px;vertical-align:middle;font-size:7.8pt;overflow:hidden} .reg tr:nth-child(even) td{background:#eef1f6}' +
+    'td.u{color:#c49a3a;font-weight:800;font-size:8.4pt} .nm{font-weight:600} .nm2{font-size:7.4pt;color:#444} td.ct div,td.em div{line-height:1.45} td.em{font-size:7.2pt;word-break:break-all} td.px{font-size:7pt}' +
+    '.vm{display:inline-block;background:#1f2a44;color:#fff;font-size:6.2pt;font-weight:800;padding:0 3px;border-radius:2px;vertical-align:1px} .vm.d{background:#9aa3b5}' +
+    '.bx{display:inline-block;width:8px;height:8px;border:1px solid #333;vertical-align:-1px}' +
+    '.ft{position:absolute;bottom:0;left:0;right:0;text-align:center;font-size:6.8pt;color:#555;border-top:1px solid #1f2a44;padding-top:3px}';
+  var title = 'MSAOA_GBM_Attendance_Register' + (GBM.date ? '_' + GBM.date : '');
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + E(title) + '</title><style>' + css + '</style></head><body>' + body + '</body></html>';
+}
+function gbmCheck() {
+  if (!GBM.date) { toast('Enter the meeting date'); return false; }
+  if (!GBM.venue) { toast('Enter the venue'); return false; }
+  if (!GBM.blocks.length) { toast('Choose at least one block'); return false; }
+  return true;
+}
+function gbmPreview() {
+  gbmRead(); if (!gbmCheck()) return;
+  var pv = document.getElementById('gpv'); pv.innerHTML = '<p class="small">Preparing preview…</p>';
+  gbmFetch().then(function () {
+    renderGbm();
+    var f = document.createElement('iframe'); f.title = 'Register preview'; f.style.cssText = 'width:100%;height:640px;border:1px solid var(--line);border-radius:10px;background:#fff';
+    document.getElementById('gpv').appendChild(f); f.srcdoc = gbmDoc(true);
+  }).catch(function (e) { if (e && e.message === 'auth') return; pv.innerHTML = ''; toast(e.message || 'Could not reach the form service', 4000); });
+}
+function gbmPdf() {
+  gbmRead(); if (!gbmCheck()) return;
+  var w = window.open('', '_blank');
+  if (w) w.document.write('<p style="font-family:sans-serif;padding:20px">Preparing the register…</p>');
+  gbmFetch().then(function () {
+    var html = gbmDoc(false);
+    if (!w) { toast('Please allow pop-ups for this page and try again', 4000); return; }
+    w.document.open(); w.document.write(html); w.document.close();
+    var go = function () { try { w.focus(); w.print(); } catch (e) {} };
+    var img = w.document.images[0];
+    if (img && !img.complete) img.onload = function () { setTimeout(go, 200); }; else setTimeout(go, 400);
+    renderGbm();
+  }).catch(function (e) { if (w) w.close(); if (e && e.message === 'auth') return; toast(e.message || 'Could not reach the form service', 4000); });
+}
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('#gagadd,[data-agdel],[data-gblk],#gprev,#gpdf');
+  if (!t) return;
+  if (t.id === 'gprev') return gbmPreview();
+  if (t.id === 'gpdf') return gbmPdf();
+  gbmRead();
+  if (t.id === 'gagadd') GBM.agenda.push('');
+  else if (t.hasAttribute('data-agdel')) { GBM.agenda.splice(Number(t.getAttribute('data-agdel')), 1); if (!GBM.agenda.length) GBM.agenda = ['']; }
+  else if (t.hasAttribute('data-gblk')) { var b = t.getAttribute('data-gblk'), i = GBM.blocks.indexOf(b); if (i >= 0) GBM.blocks.splice(i, 1); else GBM.blocks.push(b); GBM.blocks.sort(); }
+  gbmSave(); renderGbm();
+  if (t.id === 'gagadd') { var ins = document.querySelectorAll('[data-ag]'); if (ins.length) ins[ins.length - 1].focus(); }
+});
+document.addEventListener('change', function (e) {
+  if (VIEW !== 'gbm' || !e.target.closest('#app')) return;
+  gbmRead();
+  if (/^(gquorum|gper)$/.test(e.target.id) || /^go_vm$/.test(e.target.id)) renderGbm();
+});
+document.getElementById('reload').onclick = function () { GDATA = null; if (SESS) load(); };
 document.getElementById('logout').onclick = function () { logout(); };
 
 (function () {
