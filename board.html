@@ -134,6 +134,20 @@
   .dpv { width:100%; height:720px; border:1px solid var(--line); border-radius:10px; background:#fff; margin-top:12px; }
   .vc { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; }
   .cm { border-top:1px solid var(--line); padding:7px 0; } .cm.sys div { color:var(--muted); font-style:italic; }
+  .gdstats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+  .gds { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; }
+  .gds b { font-size:26px; color:var(--navy); line-height:1.1; } .gds span { font-size:13px; } .gds small { color:var(--muted); font-size:12px; }
+  .gds.ok { background:#e6f4ec; border-color:#b7dfc6; } .gds.ok b { color:var(--green); } .gds.wait { background:#fdf3e1; border-color:#f0d9a8; } .gds.wait b { color:var(--amber); }
+  .gdt tr.here td { background:#f3faf5; } .btn.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  #gdq, #lbq, #actq { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; min-width:0; flex:1 1 160px; }
+  #gdsess, #gdblk, #actwho { padding:8px 9px; border:1px solid var(--line); border-radius:8px; font-size:14px; background:#fff; max-width:100%; }
+  .occleg { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; margin-bottom:8px; } .occleg i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .occrow { display:grid; grid-template-columns:70px 1fr 60px; gap:10px; align-items:center; margin:8px 0; }
+  .occbar { display:flex; height:26px; border-radius:6px; overflow:hidden; } .occbar span { display:flex; align-items:center; justify-content:center; color:#fff; font-size:12px; font-weight:700; min-width:22px; }
+  .o1 { background:#1f2a44; } .o2 { background:#c49a3a; } .o3 { background:#8a94a8; } .o4 { background:#5b7fa6; } .o5 { background:#d9dde5; color:#333 !important; }
+  .upbox { border:1px dashed var(--line); border-radius:10px; padding:12px; margin-top:12px; background:#fcfbf8; }
+  .ok { color:var(--green); font-weight:600; } .no { color:var(--red); font-weight:600; }
+  @media (max-width:760px) { .tabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; } .tabs .tab { flex:0 0 auto; } }
   @media (min-width:761px) { .qpanel { align-items:center; } .qbox { border-radius:14px; } }
   @media (max-width:760px) {
     thead { display:none; } table, tbody, tr, td { display:block; width:100%; }
@@ -228,7 +242,7 @@ function gate(msg) {
   document.getElementById('code').onkeydown = function (e) { if (e.key === 'Enter') verify(); };
   document.getElementById('code').oninput = function (e) { var d = e.target.value.replace(/\D/g, '').slice(0, 6); if (d !== e.target.value) e.target.value = d; if (d.length === 6) verify(); };
 }
-function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; DOCS = {}; ED = null; renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
+function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; DOCS = {}; ED = null; GD = null; GDV = null; LIB = null; ACT = null; gdStop(); renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
 
 function load() {
   if (!Q) Q = local('msaoa_q');
@@ -538,20 +552,25 @@ document.addEventListener('input', function (e) {
 var VIEW = store('msaoa_view') || 'forms', MEM = null, MEDIT = null, MRM = '';
 function isAdmin() { return !!(DATA && DATA.me && /^admin$/i.test(DATA.me.role)); }
 function tabsHtml() {
-  var t = [['forms', 'Owner forms'], ['search', 'Search'], ['flat', 'Flats'], ['meetings', 'Meetings'], ['notices', 'Notices'], ['gbm', 'GBM register']];
-  if (isAdmin()) t.push(['members', 'Board members']);
-  return t.map(function (x) { return '<button class="tab' + (VIEW === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' + esc(x[1]) + (x[0] === 'members' ? '<span class="adm">Admin</span>' : '') + '</button>'; }).join('');
+  var t = [['forms', 'Owner forms'], ['search', 'Search'], ['flat', 'Flats'], ['meetings', 'Meetings'], ['notices', 'Notices'], ['gbm', 'GBM register'], ['gbmday', 'GBM day'], ['occupancy', 'Occupancy'], ['documents', 'Documents']];
+  if (isAdmin()) { t.push(['members', 'Board members']); t.push(['activity', 'Activity log']); }
+  return t.map(function (x) { return '<button class="tab' + (VIEW === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' + esc(x[1]) + (x[0] === 'members' || x[0] === 'activity' ? '<span class="adm">Admin</span>' : '') + '</button>'; }).join('');
 }
-function renderTabs() { var n = document.getElementById('tabs'); if (n) n.innerHTML = DATA ? tabsHtml() : ''; }
+function renderTabs() { var n = document.getElementById('tabs'); if (n) { n.innerHTML = DATA ? tabsHtml() : ''; var on = n.querySelector('.tab.on'); if (on && n.scrollWidth > n.clientWidth) n.scrollLeft = Math.max(0, on.offsetLeft - 40); } }
 function show() {
-  if (VIEW === 'members' && !isAdmin()) VIEW = 'forms';
+  if ((VIEW === 'members' || VIEW === 'activity') && !isAdmin()) VIEW = 'forms';
   renderTabs();
+  if (VIEW !== 'gbmday') gdStop();
   if (VIEW === 'members') return loadMembers();
   if (VIEW === 'gbm') return renderGbm();
   if (VIEW === 'search') return renderSearch();
   if (VIEW === 'flat') return renderFlat();
   if (VIEW === 'meetings') return renderDocs('minutes');
   if (VIEW === 'notices') return renderDocs('notice');
+  if (VIEW === 'gbmday') { renderGbmDay(); if (GD) gdPoll(); return; }
+  if (VIEW === 'occupancy') return renderOccupancy();
+  if (VIEW === 'documents') return renderDocuments();
+  if (VIEW === 'activity') return renderActivity();
   render();
 }
 function setView(v) { VIEW = v; store('msaoa_view', v); MEDIT = null; MRM = ''; show(); }
@@ -1367,7 +1386,331 @@ document.addEventListener('click', function (e) {
   else if (t.hasAttribute('data-mv')) { var q = t.getAttribute('data-mv').split(':'), arr = d2[q[0]], i = Number(q[1]), j = i + Number(q[2]); if (j < 0 || j >= arr.length) return; var x = arr[i]; arr[i] = arr[j]; arr[j] = x; }
   ED.dirty = true; edStash(); renderEditor();
 });
-document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; DOCS = {}; if (ED && ED.dirty) edStash(); ED = null; if (SESS) load(); };
+// ---------- GBM day: live attendance, quorum and votes ----------
+var GD = null, GDF = { f: 'all', q: '', blk: '' }, GDPOLL = null, GDPX = '', GDV = null;
+function gdNeed(s) { return Math.ceil(130 * (Number(s.quorum) || 30) / 100); }
+function gdStop() { if (GDPOLL) { clearInterval(GDPOLL); GDPOLL = null; } }
+function gdPoll() {
+  gdStop();
+  GDPOLL = setInterval(function () {
+    if (VIEW !== 'gbmday' || !GD || !GD.current || GD.current.status === 'Locked' || document.hidden) return;
+    if (document.activeElement && /^(gdq|gdpx|gv_)/.test(document.activeElement.id || '')) return;
+    call({ action: 'gbmDay', sub: 'get', id: GD.current.id, rev: GD.current.rev }).then(function (r) { if (r.ok && r.current) { GD.current = r.current; renderGbmDay(true); } }).catch(function () {});
+  }, 8000);
+}
+function renderGbmDay(keep) {
+  if (!GDATA || !GD) {
+    app.innerHTML = '<div class="panel"><p class="small">Loading…</p></div>';
+    Promise.all([gbmFetch(), GD ? Promise.resolve(GD) : call({ action: 'gbmDay', sub: 'list' })]).then(function (x) {
+      if (!x[1].ok) throw new Error(x[1].error || 'Could not load');
+      GD = x[1]; renderGbmDay(); gdPoll();
+    }).catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<div class="panel"><p>' + esc(e.message || 'Could not reach the form service') + '</p><button class="btn" data-view="gbmday">Try again</button></div>'; });
+    return;
+  }
+  var s = GD.current, y = window.scrollY;
+  var h = '<div class="panel"><div class="fphead"><div><h2>GBM day</h2><div class="small">Mark flats present as they sign in. Quorum and votes update for every Board member, and the results can start the minutes.</div></div><div class="acts">' +
+    (GD.sessions.length ? '<select id="gdsess" aria-label="Meeting">' + GD.sessions.map(function (x) { return '<option value="' + esc(x.id) + '"' + (s && x.id === s.id ? ' selected' : '') + '>' + esc(x.title) + (x.status === 'Locked' ? ' (locked)' : '') + '</option>'; }).join('') + '</select>' : '') +
+    '<button class="btn" id="gdnewb">+ Start a meeting</button></div></div>' +
+    '<div id="gdnew" class="mgrid" style="display:none;margin-top:10px"><label>Meeting' + '<select id="gdn_type">' + MTYPES.slice(0, 4).map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label><label>Date<input id="gdn_date" type="date" value="' + today() + '"></label><label>Quorum %<input id="gdn_q" type="number" min="1" max="100" value="30"></label><label>&nbsp;<button class="btn pri" id="gdcreate">Start</button></label></div></div>';
+  if (!s) { app.innerHTML = h + '<div class="panel"><p>No meeting yet. Tap “Start a meeting” on the day of the GBM.</p></div>'; return; }
+  var att = s.data.att || {}, flats = GDATA.flats, present = Object.keys(att), inP = present.filter(function (f) { return att[f].m === 'I'; }).length, need = gdNeed(s), lk = s.status === 'Locked';
+  h += '<div class="gdstats"><div class="gds"><b>' + present.length + '</b><span>flats present</span><small>' + inP + ' in person, ' + (present.length - inP) + ' by proxy</small></div>' +
+    '<div class="gds"><b>' + need + '</b><span>needed for quorum</span><small>' + s.quorum + '% of 130 units</small></div>' +
+    '<div class="gds ' + (present.length >= need ? 'ok' : 'wait') + '"><b>' + (present.length >= need ? 'Met' : (need - present.length) + ' more') + '</b><span>' + (present.length >= need ? 'quorum reached' + (s.data.qAt ? ' at ' + esc(s.data.qAt) : '') : 'to reach quorum') + '</span></div>' +
+    '<div class="gds"><b>' + (130 - present.length) + '</b><span>flats not yet marked</span></div></div>';
+  h += '<div class="panel"><div class="acts" style="justify-content:space-between"><div class="acts">' + seg('gdf', GDF.f, [['all', 'All flats'], ['no', 'Not yet marked'], ['yes', 'Present']]) +
+    '<select id="gdblk" aria-label="Block"><option value="">All blocks</option>' + ['A', 'B', 'C'].map(function (b) { return '<option' + (GDF.blk === b ? ' selected' : '') + '>' + b + '</option>'; }).join('') + '</select>' +
+    '<input id="gdq" type="search" placeholder="Flat or name" value="' + esc(GDF.q) + '" aria-label="Find a flat"></div>' +
+    '<div class="acts">' + (lk ? '<span class="pill p-lock">Attendance locked</span>' : '<span class="small">Updates every few seconds</span>') + (isAdmin() ? '<button class="btn' + (lk ? '' : ' pri') + '" id="gdlock">' + (lk ? 'Unlock' : 'Lock attendance') + '</button>' : '') + '</div></div>';
+  var q = GDF.q.trim().toLowerCase(), nq = normReg(q);
+  var rows = flats.filter(function (f) {
+    var a = att[f.flat];
+    if (GDF.f === 'no' && a) return false; if (GDF.f === 'yes' && !a) return false;
+    if (GDF.blk && f.block !== GDF.blk) return false;
+    if (q) return normReg(f.flat).indexOf(nq) >= 0 || f.owners.some(function (o) { return o.name.toLowerCase().indexOf(q) >= 0; });
+    return true;
+  });
+  h += '<div class="tw"><table class="gdt"><tr><th>Flat</th><th>Voting Member</th><th>Status</th><th>Mark</th></tr>' + rows.map(function (f) {
+    var a = att[f.flat], vm = f.owners[(f.vm || 1) - 1] || f.owners[0] || { name: '—' };
+    var stat = a ? (a.m === 'I' ? '<span class="pill p-sub">In person</span>' : '<span class="pill p-open">Proxy' + (a.p ? ' · ' + esc(a.p) : '') + '</span>') + '<div class="small">' + esc(a.at) + (a.by ? ' · ' + esc(a.by) : '') + '</div>' : '<span class="small">Not yet</span>';
+    var mk = lk ? '' : (GDPX === f.flat ? '<div class="agrow"><input id="gdpx" placeholder="Proxy holder\'s name"><button class="btn pri" data-gdm="' + f.flat + ':P">Save</button><button class="btn" data-gdm="cancel">✕</button></div>' :
+      '<div class="acts"><button class="btn' + (a && a.m === 'I' ? ' on' : '') + '" data-gdm="' + f.flat + ':I">In person</button><button class="btn' + (a && a.m === 'P' ? ' on' : '') + '" data-gdm="' + f.flat + ':px">Proxy</button>' + (a ? '<button class="btn danger" data-gdm="' + f.flat + ':" aria-label="Clear ' + f.flat + '">✕</button>' : '') + '</div>');
+    return '<tr' + (a ? ' class="here"' : '') + '><td><b>' + esc(f.flat) + '</b></td><td>' + esc(vm.name) + (f.vm ? '' : ' <span class="small">(VM not set)</span>') + '</td><td>' + stat + '</td><td>' + mk + '</td></tr>';
+  }).join('') + '</table></div>' + (rows.length ? '' : '<p class="small">No flats match.</p>') + '</div>';
+  if (!GDV || GDV.id !== s.id) GDV = { id: s.id, vrev: s.data.vrev || 0, votes: JSON.parse(JSON.stringify(s.data.votes || [])), dirty: false };
+  else if (!GDV.dirty && (s.data.vrev || 0) !== GDV.vrev) GDV = { id: s.id, vrev: s.data.vrev || 0, votes: JSON.parse(JSON.stringify(s.data.votes || [])), dirty: false };
+  h += '<div class="panel"><h2>Votes (one per flat)</h2><p class="small">' + present.length + ' flats present can vote. For + Against + Abstain cannot be more than that.</p>' +
+    (GDV.votes.length ? '<div class="tw"><table><tr><th>Resolution</th><th>For</th><th>Against</th><th>Abstain</th><th>Result</th><th></th></tr>' + GDV.votes.map(function (v, i) {
+      var tot = (+v.f || 0) + (+v.a || 0) + (+v.ab || 0), over = tot > present.length;
+      return '<tr><td><input id="gv_t_' + i + '" class="grow" value="' + esc(v.text) + '" placeholder="Resolution"></td><td><input id="gv_f_' + i + '" class="num" type="number" min="0" value="' + esc(v.f) + '"></td><td><input id="gv_a_' + i + '" class="num" type="number" min="0" value="' + esc(v.a) + '"></td><td><input id="gv_ab_' + i + '" class="num" type="number" min="0" value="' + esc(v.ab) + '"></td>' +
+        '<td id="gv_r_' + i + '">' + gdResult(v, present.length) + '</td><td><button class="btn danger" data-gvrm="' + i + '" aria-label="Remove">✕</button></td></tr>';
+    }).join('') + '</table></div>' : '') +
+    '<div class="acts"><button class="btn" id="gvadd">+ Add resolution</button><button class="btn' + (GDV.dirty ? ' pri' : '') + '" id="gvsave">' + (GDV.dirty ? 'Save votes' : 'Votes saved') + '</button>' +
+    '<button class="btn" id="gdmin">Start the minutes from this meeting</button></div><p class="small">“Start the minutes” opens a new draft in Meetings with the date, attendance and these resolutions filled in.</p></div>';
+  app.innerHTML = h;
+  if (keep) window.scrollTo(0, y);
+}
+function gdResult(v, present) {
+  var f = +v.f || 0, a = +v.a || 0, ab = +v.ab || 0, tot = f + a + ab;
+  if (!tot) return '<span class="small">Voting</span>';
+  if (tot > present) return '<span class="no">More votes than flats present</span>';
+  if (f > a) return '<span class="ok">Passed' + (a === 0 && ab === 0 && f === present ? ' · unanimous' : '') + '</span>';
+  return '<span class="no">Not passed</span>';
+}
+function gdSend(p, done) {
+  return call(Object.assign({ action: 'gbmDay', id: GD.current.id }, p)).then(function (r) {
+    if (r.current) GD.current = r.current;
+    if (!r.ok) toast(r.error || 'Could not save', 4500);
+    else if (done) done(r);
+    renderGbmDay(true);
+  }).catch(function (e) { if (!e || e.message !== 'auth') toast('Could not reach the form service. Please try again.', 4000); renderGbmDay(true); });
+}
+function gdToMinutes() {
+  var s = GD.current, att = s.data.att || {}, n = Object.keys(att).length, votes = (GDV ? GDV.votes : s.data.votes || []).filter(function (v) { return v.text; });
+  var d = newMinutes();
+  d.type = s.type; d.date = s.date; d.present = String(n); d.quorum = s.quorum; d.issued = today();
+  d.res = votes.map(function (v) { var f = +v.f || 0, a = +v.a || 0, ab = +v.ab || 0; return f === n && !a && !ab ? { text: v.text, result: 'Unanimous' } : { text: v.text, result: f > a ? 'Votes' : 'Not passed', f: f, a: a, ab: ab }; });
+  ED = { kind: 'minutes', doc: null, data: d, dirty: true }; DOCVERS = null; DOCDEL = ''; edStash(); setView('meetings'); window.scrollTo(0, 0);
+  toast('New minutes draft started from GBM day. Add the discussion, then Save.', 4500);
+}
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('#gdnewb,#gdcreate,[data-gdf],[data-gdm],#gdlock,#gvadd,#gvsave,[data-gvrm],#gdmin');
+  if (!t || VIEW !== 'gbmday') return;
+  if (t.id === 'gdnewb') { var n = document.getElementById('gdnew'); n.style.display = n.style.display === 'none' ? '' : 'none'; return; }
+  if (t.id === 'gdcreate') {
+    t.disabled = true;
+    return call({ action: 'gbmDay', sub: 'new', type: document.getElementById('gdn_type').value, date: document.getElementById('gdn_date').value, quorum: document.getElementById('gdn_q').value }).then(function (r) {
+      if (!r.ok) { t.disabled = false; return toast(r.error || 'Could not start', 4000); }
+      GD = null; GDV = null; return call({ action: 'gbmDay', sub: 'list', id: r.current.id }).then(function (x) { GD = x; renderGbmDay(); toast('Meeting started'); });
+    }).catch(function () { t.disabled = false; toast('Could not reach the form service', 4000); });
+  }
+  if (t.hasAttribute('data-gdf')) { GDF.f = t.getAttribute('data-gdf'); return renderGbmDay(true); }
+  if (t.hasAttribute('data-gdm')) {
+    var v = t.getAttribute('data-gdm');
+    if (v === 'cancel') { GDPX = ''; return renderGbmDay(true); }
+    var p = v.split(':'), flat = p[0], mode = p[1];
+    if (mode === 'px') { GDPX = flat; renderGbmDay(true); var i = document.getElementById('gdpx'); if (i) i.focus(); return; }
+    var px = mode === 'P' ? (document.getElementById('gdpx') || {}).value || '' : '';
+    GDPX = '';
+    var att = GD.current.data.att;
+    if (mode) att[flat] = { m: mode, p: px, at: 'saving…', by: '' }; else delete att[flat];
+    renderGbmDay(true);
+    return gdSend({ sub: 'mark', flat: flat, mode: mode, proxy: px });
+  }
+  if (t.id === 'gdlock') return gdSend({ sub: 'lock', lock: GD.current.status !== 'Locked' }, function (r) { toast(r.current.status === 'Locked' ? 'Attendance locked' : 'Attendance unlocked'); });
+  if (t.id === 'gvadd') { GDV.votes.push({ text: '', f: '', a: '', ab: '' }); GDV.dirty = true; return renderGbmDay(true); }
+  if (t.hasAttribute('data-gvrm')) { GDV.votes.splice(Number(t.getAttribute('data-gvrm')), 1); GDV.dirty = true; return renderGbmDay(true); }
+  if (t.id === 'gvsave') {
+    var n2 = Object.keys(GD.current.data.att || {}).length;
+    if (GDV.votes.some(function (x) { return (+x.f || 0) + (+x.a || 0) + (+x.ab || 0) > n2; })) return toast('A resolution has more votes than flats present', 4000);
+    return gdSend({ sub: 'votes', votes: GDV.votes, vrev: GDV.vrev }, function () { GDV = null; toast('Votes saved'); });
+  }
+  if (t.id === 'gdmin') return gdToMinutes();
+});
+document.addEventListener('input', function (e) {
+  if (VIEW !== 'gbmday') return;
+  var id = e.target.id || '';
+  if (id === 'gdq') { GDF.q = e.target.value; var pos = e.target.selectionStart; renderGbmDay(true); var i = document.getElementById('gdq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } return; }
+  var m = /^gv_(t|f|a|ab)_(\d+)$/.exec(id);
+  if (m && GDV) {
+    var k = { t: 'text', f: 'f', a: 'a', ab: 'ab' }[m[1]], i2 = Number(m[2]); GDV.votes[i2][k] = e.target.value;
+    if (!GDV.dirty) { GDV.dirty = true; var sb = document.getElementById('gvsave'); if (sb) { sb.textContent = 'Save votes'; sb.className = 'btn pri'; } }
+    var rc = document.getElementById('gv_r_' + i2); if (rc) rc.innerHTML = gdResult(GDV.votes[i2], Object.keys(GD.current.data.att || {}).length);
+  }
+});
+document.addEventListener('change', function (e) {
+  if (VIEW !== 'gbmday') return;
+  if (e.target.id === 'gdblk') { GDF.blk = e.target.value; renderGbmDay(true); }
+  if (e.target.id === 'gdsess') { GDV = null; call({ action: 'gbmDay', sub: 'list', id: e.target.value }).then(function (r) { if (r.ok) { GD = r; renderGbmDay(); } }); }
+});
+
+// ---------- Occupancy ----------
+function parseD(s) {
+  s = String(s || '').trim(); if (!s) return null;
+  var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s); if (m) return new Date(+m[1], m[2] - 1, +m[3]);
+  m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/.exec(s); if (m) return new Date(m[3].length === 2 ? 2000 + +m[3] : +m[3], m[2] - 1, +m[1]);
+  var t = Date.parse(s); return isNaN(t) ? null : new Date(t);
+}
+function renderOccupancy() {
+  dirWait(function () {
+    var F = DIR.flats, cat = function (f) { return f.occ === 'Owner-occupied' ? 'own' : f.occ === 'Rented' ? 'rent' : f.occ === 'Vacant' ? 'vac' : f.occ ? 'other' : 'none'; };
+    var c = { own: 0, rent: 0, vac: 0, other: 0, none: 0 }; F.forEach(function (f) { c[cat(f)]++; });
+    var now = new Date(), soon = new Date(now.getTime() + 60 * 864e5);
+    var rented = F.filter(function (f) { return cat(f) === 'rent' || f.tenant.name; }).map(function (f) { return { f: f, d: parseD(f.tenant.lease) }; }).sort(function (a, b) { return (a.d ? a.d.getTime() : 9e15) - (b.d ? b.d.getTime() : 9e15); });
+    var ending = rented.filter(function (x) { return x.d && x.d <= soon; });
+    var people = F.reduce(function (s, f) { return s + (Number(f.total) || 0); }, 0), veh = F.reduce(function (s, f) { return s + f.veh.length; }, 0);
+    var h = '<div class="panel"><h2>Occupancy</h2><div class="small">Who lives where, from the Flat &amp; Owner Details forms. ' + c.none + ' of 130 flats have not told us yet, so these numbers will change as forms come in.</div></div>' +
+      '<div class="gdstats"><div class="gds"><b>' + c.own + '</b><span>owner-occupied</span></div><div class="gds"><b>' + c.rent + '</b><span>rented to tenants</span></div><div class="gds"><b>' + c.vac + '</b><span>vacant</span></div>' +
+      '<div class="gds ' + (ending.length ? 'wait' : '') + '"><b>' + ending.length + '</b><span>leases ending in 60 days</span></div></div>';
+    h += '<div class="panel"><h2>By block</h2><div class="occleg"><span><i class="o1"></i>Owner-occupied</span><span><i class="o2"></i>Rented</span><span><i class="o3"></i>Vacant</span><span><i class="o4"></i>Other</span><span><i class="o5"></i>Not told us yet</span></div>' +
+      ['A', 'B', 'C'].map(function (b) {
+        var fb = F.filter(function (f) { return f.block === b; }), k = { own: 0, rent: 0, vac: 0, other: 0, none: 0 }; fb.forEach(function (f) { k[cat(f)]++; });
+        return '<div class="occrow"><b>Block ' + b + '</b><div class="occbar" role="img" aria-label="Block ' + b + ': ' + k.own + ' owner-occupied, ' + k.rent + ' rented, ' + k.vac + ' vacant, ' + k.none + ' not told us">' +
+          [['own', 'o1'], ['rent', 'o2'], ['vac', 'o3'], ['other', 'o4'], ['none', 'o5']].filter(function (x) { return k[x[0]]; }).map(function (x) { return '<span class="' + x[1] + '" style="flex:' + k[x[0]] + '">' + k[x[0]] + '</span>'; }).join('') + '</div><span class="small">' + fb.length + ' flats</span></div>';
+      }).join('') + '<p class="small">Across the submitted forms: ' + people + ' people live here and ' + veh + ' vehicles are registered.</p></div>';
+    h += '<div class="panel"><h2>Rented flats and leases</h2>' + (rented.length ? '<div class="tw"><table><tr><th>Flat</th><th>Tenant</th><th>Lease ends</th><th>Owner</th></tr>' + rented.map(function (x) {
+      var f = x.f, o = f.owners[0] || {}, warn = x.d && x.d <= soon, past = x.d && x.d < now;
+      return '<tr><td>' + flatBtn(f.flat) + '</td><td>' + esc(f.tenant.name || '—') + (f.tenant.mob ? '<div class="small">' + mask(f.tenant.mob) + '</div>' : '') + '</td><td>' + (x.d ? '<span class="' + (warn ? 'pill ' + (past ? 'p-lock' : 'p-open') : '') + '">' + esc(x.d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) + (past ? ' · ended' : '') + '</span>' : '<span class="small">' + esc(f.tenant.lease || 'Not given') + '</span>') + '</td>' +
+        '<td>' + esc(o.name || '—') + '<div class="acts">' + callBtns(o.wa || o.mob) + '</div></td></tr>';
+    }).join('') + '</table></div>' : '<p class="small">No rented flats on file yet.</p>') + '<p class="small">Use this to plan move-in and move-out charges and to keep the resident list current.</p></div>';
+    app.innerHTML = h;
+  });
+}
+
+// ---------- Documents library ----------
+var LIB = null, LIBF = { type: '', q: '' }, LIBUP = false, LIBED = '', LIBDEL = '';
+function libFetch(force) {
+  if (LIB && !force) return Promise.resolve(LIB);
+  return Promise.all([call({ action: 'library', sub: 'list' }), docsFetch('minutes', force), docsFetch('notice', force)]).then(function (x) { if (!x[0].ok) throw new Error(x[0].error || 'Could not load'); LIB = x[0]; return LIB; });
+}
+function libAll() {
+  var a = LIB.docs.map(function (d) { return { src: 'file', id: d.id, title: d.title, type: d.type, date: d.date, shared: d.shared, d: d }; });
+  (DOCS.minutes ? DOCS.minutes.docs : []).filter(function (d) { return d.status === 'Approved'; }).forEach(function (d) { a.push({ src: 'minutes', id: d.id, title: d.title, type: 'Minutes', date: d.date, shared: 'Owners', d: d }); });
+  (DOCS.notice ? DOCS.notice.docs : []).filter(function (d) { return d.status === 'Issued'; }).forEach(function (d) { a.push({ src: 'notice', id: d.id, title: (d.ref ? d.ref + ' – ' : '') + d.title, type: 'Notices', date: d.date, shared: 'Owners', d: d }); });
+  return a.sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); });
+}
+function fmtMonth(d) { if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return longDate(d); if (/^\d{4}-\d{2}$/.test(d)) return new Date(d + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }); return d || '—'; }
+function libForm(d) {
+  d = d || { title: '', type: 'Governance', date: '', shared: 'Board', note: '' };
+  return '<div class="mgrid"><label>Title<input id="lb_title" value="' + esc(d.title) + '" placeholder="e.g. Bye-laws (registered)"></label><label>Type<select id="lb_type">' + LIB.types.map(function (t) { return '<option' + (t === d.type ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></label>' +
+    '<label>Date<input id="lb_date" type="date" value="' + esc(/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : '') + '"></label><label>Shared with<select id="lb_shared"><option value="Board"' + (d.shared !== 'Owners' ? ' selected' : '') + '>Board only (private)</option><option value="Owners"' + (d.shared === 'Owners' ? ' selected' : '') + '>Owners (anyone with the link)</option></select></label></div>' +
+    '<div class="mgrid one"><label>Note (optional)<input id="lb_note" value="' + esc(d.note) + '"></label></div>';
+}
+function renderDocuments() {
+  if (!LIB) { app.innerHTML = '<div class="panel"><p class="small">Loading…</p></div>'; libFetch().then(renderDocuments).catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<div class="panel"><p>' + esc(e.message || 'Could not reach the form service') + '</p><button class="btn" data-view="documents">Try again</button></div>'; }); return; }
+  var all = libAll(), q = LIBF.q.trim().toLowerCase();
+  var list = all.filter(function (x) { return (!LIBF.type || x.type === LIBF.type) && (!q || (x.title + ' ' + x.type + ' ' + (x.d.note || '')).toLowerCase().indexOf(q) >= 0); });
+  var types = ['Governance', 'Minutes', 'Notices', 'Registers', 'Reports', 'Finance', 'Legal', 'Other'];
+  var h = '<div class="panel"><div class="fphead"><div><h2>Documents</h2><div class="small">Every official document in one place. Approved minutes and issued notices appear here automatically; upload anything else (bye-laws, deeds, audit reports, registers).</div></div><div class="acts"><button class="btn pri" id="lbupb">+ Upload document</button></div></div>' +
+    (LIBUP ? '<div class="upbox">' + libForm() + '<div class="agrow"><input type="file" id="lb_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg" aria-label="Choose file"><button class="btn pri" id="lbsend">Upload</button><button class="btn" id="lbcancel">Cancel</button></div><p class="small">PDF, Word, Excel, PowerPoint or image, up to 8 MB. “Owners” makes a link anyone can open, so use it only for documents meant for all owners.</p></div>' : '') + '</div>';
+  h += '<div class="panel"><div class="acts">' + seg('lbt', LIBF.type || 'all', [['all', 'All types']].concat(types.map(function (t) { return [t, t]; }))) + '<input id="lbq" type="search" placeholder="Search documents" value="' + esc(LIBF.q) + '" aria-label="Search documents"></div>' +
+    (list.length ? '<div class="tw"><table><tr><th>Document</th><th>Type</th><th>Date</th><th>Shared with</th><th></th></tr>' + list.map(function (x) {
+      var ed = LIBED === x.id && x.src === 'file';
+      if (ed) return '<tr><td colspan="5">' + libForm(x.d) + '<div class="acts"><button class="btn pri" data-lbsave="' + esc(x.id) + '">Save</button><button class="btn" data-lbed="">Cancel</button>' + (isAdmin() ? '<button class="btn danger" data-lbdel="' + esc(x.id) + '">' + (LIBDEL === x.id ? 'Tap again to remove' : 'Remove') + '</button>' : '') + '</div></td></tr>';
+      return '<tr><td><b>' + esc(x.title) + '</b>' + (x.src === 'file' ? '<div class="small">' + esc(x.d.note ? x.d.note + ' · ' : '') + Math.max(1, Math.round(x.d.size / 1024)) + ' KB · ' + esc(x.d.by) + '</div>' : '<div class="small">Created in the app · ' + (x.src === 'minutes' ? 'approved' : 'issued') + '</div>') + '</td><td>' + esc(x.type) + '</td><td>' + esc(fmtMonth(x.date)) + '</td>' +
+        '<td>' + (x.shared === 'Owners' ? '<span class="pill p-sub">Owners</span>' : '<span class="pill p-not">Board</span>') + '</td><td><div class="acts"><button class="btn" data-lbopen="' + x.src + ':' + esc(x.id) + '">Open</button>' +
+        (x.src === 'file' && x.d.link ? '<button class="btn" data-lblink="' + esc(x.d.link) + '">Copy link</button>' : '') + (x.src === 'file' ? '<button class="btn" data-lbed="' + esc(x.id) + '">Edit</button>' : '') + '</div></td></tr>';
+    }).join('') + '</table></div>' : '<p class="small">' + (all.length ? 'No documents match.' : 'No documents yet. Upload the bye-laws and the Deed of Declaration to start.') + '</p>') + '</div>';
+  app.innerHTML = h;
+}
+function libVals() { return { title: document.getElementById('lb_title').value, type: document.getElementById('lb_type').value, date: document.getElementById('lb_date').value, shared: document.getElementById('lb_shared').value, note: document.getElementById('lb_note').value }; }
+function b64Open(r, w) {
+  var bin = atob(r.data), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  var url = URL.createObjectURL(new Blob([u], { type: r.mime }));
+  if (w) w.location = url; else window.open(url, '_blank');
+}
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('#lbupb,#lbcancel,#lbsend,[data-lbt],[data-lbopen],[data-lblink],[data-lbed],[data-lbsave],[data-lbdel]');
+  if (!t || VIEW !== 'documents') return;
+  if (t.id === 'lbupb') { LIBUP = true; return renderDocuments(); }
+  if (t.id === 'lbcancel') { LIBUP = false; return renderDocuments(); }
+  if (t.hasAttribute('data-lbt')) { var v = t.getAttribute('data-lbt'); LIBF.type = v === 'all' ? '' : v; return renderDocuments(); }
+  if (t.hasAttribute('data-lblink')) return copy(t.getAttribute('data-lblink'));
+  if (t.hasAttribute('data-lbed')) { LIBED = t.getAttribute('data-lbed'); LIBDEL = ''; return renderDocuments(); }
+  if (t.hasAttribute('data-lbopen')) {
+    var p = t.getAttribute('data-lbopen').split(':'), x = libAll().find(function (y) { return y.src === p[0] && y.id === p[1]; });
+    if (!x) return;
+    if (x.src === 'minutes') return printDoc(minutesHtml(x.d.data, false, DOCS.minutes.logo));
+    if (x.src === 'notice') return printDoc(noticeHtml(x.d.data, DOCS.notice.logo));
+    var w = window.open('', '_blank'); if (w) w.document.write('<p style="font-family:sans-serif;padding:20px">Opening…</p>');
+    return call({ action: 'library', sub: 'open', id: x.id }).then(function (r) { if (!r.ok) { if (w) w.close(); return toast(r.error || 'Could not open', 4000); } b64Open(r, w); }).catch(function () { if (w) w.close(); toast('Could not reach the form service', 4000); });
+  }
+  if (t.id === 'lbsend') {
+    var f = document.getElementById('lb_file').files[0], vals = libVals();
+    if (!vals.title.trim()) return toast('Give the document a title');
+    if (!f) return toast('Choose a file');
+    if (f.size > 8 * 1024 * 1024) return toast('The file is larger than 8 MB. Please compress it first.', 4000);
+    t.disabled = true; t.textContent = 'Uploading…';
+    var rd = new FileReader();
+    rd.onload = function () {
+      var data = String(rd.result).split(',')[1] || '';
+      call(Object.assign({ action: 'library', sub: 'upload', name: f.name, mime: f.type, data: data }, vals)).then(function (r) {
+        if (!r.ok) { t.disabled = false; t.textContent = 'Upload'; return toast(r.error || 'Could not upload', 5000); }
+        LIB.docs.unshift(r.doc); LIBUP = false; toast('Uploaded'); renderDocuments();
+      }).catch(function () { t.disabled = false; t.textContent = 'Upload'; toast('Could not reach the form service', 4000); });
+    };
+    rd.readAsDataURL(f); return;
+  }
+  if (t.hasAttribute('data-lbsave')) {
+    var id = t.getAttribute('data-lbsave');
+    return call(Object.assign({ action: 'library', sub: 'update', id: id }, libVals())).then(function (r) {
+      if (!r.ok) return toast(r.error || 'Could not save', 4000);
+      LIB.docs = LIB.docs.map(function (d) { return d.id === id ? r.doc : d; }); LIBED = ''; toast('Saved'); renderDocuments();
+    }).catch(function () { toast('Could not reach the form service', 4000); });
+  }
+  if (t.hasAttribute('data-lbdel')) {
+    var id2 = t.getAttribute('data-lbdel');
+    if (LIBDEL !== id2) { LIBDEL = id2; renderDocuments(); setTimeout(function () { if (LIBDEL === id2) { LIBDEL = ''; if (VIEW === 'documents') renderDocuments(); } }, 4000); return; }
+    LIBDEL = '';
+    return call({ action: 'library', sub: 'delete', id: id2 }).then(function (r) {
+      if (!r.ok) return toast(r.error || 'Could not remove', 4000);
+      LIB.docs = LIB.docs.filter(function (d) { return d.id !== id2; }); LIBED = ''; toast('Removed. The file is in the Drive bin for 30 days.', 4000); renderDocuments();
+    }).catch(function () { toast('Could not reach the form service', 4000); });
+  }
+});
+document.addEventListener('input', function (e) {
+  if (VIEW !== 'documents' || e.target.id !== 'lbq') return;
+  LIBF.q = e.target.value; var pos = e.target.selectionStart; renderDocuments(); var i = document.getElementById('lbq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
+});
+
+// ---------- Activity log (Admins) ----------
+var ACT = null, ACTF = { who: '', cat: '', q: '', n: 200 };
+var ACTCAT = [['', 'All actions'], ['sign', 'Sign-ins'], ['edit', 'Edits'], ['docs', 'Documents'], ['view', 'Views'], ['owner', 'Owner forms']];
+function actCat(r) {
+  var ev = r[2];
+  if (/login|otp|session|sign[- ]?in|code/i.test(ev)) return 'sign';
+  if (/document|minutes|notice|pdf|register|library/i.test(ev) && !/loaded|opened/i.test(ev)) return 'docs';
+  if (/loaded|opened|viewed|directory/i.test(ev)) return 'view';
+  if (/saved|added|updated|removed|deleted|locked|unlocked|status|uploaded|marked|votes|started|reopen|member/i.test(ev) && /board|gbm/i.test(ev)) return 'edit';
+  return r[1] ? 'owner' : 'other';
+}
+function actWho(r) {
+  var m = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(r[3]);
+  if (m && ACT.people[m[0].toLowerCase()]) return ACT.people[m[0].toLowerCase()];
+  if (r[1]) return 'Owner ' + r[1];
+  return m ? m[0] : '—';
+}
+function renderActivity() {
+  if (!isAdmin()) { setView('forms'); return; }
+  if (!ACT) {
+    app.innerHTML = '<div class="panel"><p class="small">Loading the activity log…</p></div>';
+    call({ action: 'activity', limit: 3000 }).then(function (r) { if (!r.ok) throw new Error(r.error || 'Could not load'); ACT = r; renderActivity(); })
+      .catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<div class="panel"><p>' + esc(e.message || 'Could not reach the form service') + '</p><button class="btn" data-view="activity">Try again</button></div>'; });
+    return;
+  }
+  var names = {}; ACT.rows.forEach(function (r) { var w = actWho(r); if (!/^Owner /.test(w) && w !== '—' && !/@/.test(w)) names[w] = 1; });
+  var q = ACTF.q.trim().toLowerCase();
+  var list = ACT.rows.filter(function (r) {
+    if (ACTF.cat && actCat(r) !== ACTF.cat) return false;
+    if (ACTF.who && actWho(r) !== ACTF.who) return false;
+    return !q || (r.join(' ') + ' ' + actWho(r)).toLowerCase().indexOf(q) >= 0;
+  });
+  var h = '<div class="panel"><div class="fphead"><div><h2>Activity log <span class="adm">Admin</span></h2><div class="small">Who did what and when: Board dashboard actions and owner form activity. Showing the latest ' + ACT.rows.length + ' of ' + ACT.total + ' entries. Only Admins can see this page.</div></div><div class="acts"><button class="btn" id="actcsv">Download CSV</button><button class="btn" id="actre">Refresh</button></div></div>' +
+    '<div class="acts" style="margin-top:10px"><select id="actwho" aria-label="Who"><option value="">All people</option>' + Object.keys(names).sort().map(function (n) { return '<option' + (ACTF.who === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
+    seg('actc', ACTF.cat || 'all', ACTCAT.map(function (c) { return [c[0] || 'all', c[1]]; })) + '<input id="actq" type="search" placeholder="Search" value="' + esc(ACTF.q) + '" aria-label="Search the log"></div></div>';
+  h += '<div class="panel"><p class="small">' + list.length + ' entries</p><div class="tw"><table><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr>' + list.slice(0, ACTF.n).map(function (r) {
+    return '<tr><td class="small" style="white-space:nowrap">' + esc(r[0]) + '</td><td>' + esc(actWho(r)) + '</td><td>' + esc(r[2]) + (r[1] ? ' <span class="small">· ' + esc(r[1]) + '</span>' : '') + '</td><td class="small">' + esc(r[3].replace(/\s*by [\w.+-]+@[\w.-]+/g, '')) + '</td></tr>';
+  }).join('') + '</table></div>' + (list.length > ACTF.n ? '<button class="btn" id="actmore">Show more</button>' : '') + '</div>';
+  app.innerHTML = h;
+}
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-actc],#actmore,#actcsv,#actre');
+  if (!t || VIEW !== 'activity') return;
+  if (t.hasAttribute('data-actc')) { var c = t.getAttribute('data-actc'); ACTF.cat = c === 'all' ? '' : c; ACTF.n = 200; return renderActivity(); }
+  if (t.id === 'actmore') { ACTF.n += 300; return renderActivity(); }
+  if (t.id === 'actre') { ACT = null; return renderActivity(); }
+  if (t.id === 'actcsv') {
+    var q = function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; };
+    var csv = 'When,Who,Flat,What,Details\n' + ACT.rows.map(function (r) { return [r[0], actWho(r), r[1], r[2], r[3]].map(q).join(','); }).join('\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = 'MSAOA_activity_log_' + today() + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+  }
+});
+document.addEventListener('change', function (e) { if (VIEW === 'activity' && e.target.id === 'actwho') { ACTF.who = e.target.value; ACTF.n = 200; renderActivity(); } });
+document.addEventListener('input', function (e) {
+  if (VIEW !== 'activity' || e.target.id !== 'actq') return;
+  ACTF.q = e.target.value; var pos = e.target.selectionStart; renderActivity(); var i = document.getElementById('actq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
+});
+document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; DOCS = {}; if (ED && ED.dirty) edStash(); ED = null; GD = null; GDV = null; LIB = null; ACT = null; if (SESS) load(); };
 document.getElementById('logout').onclick = function () { logout(); };
 
 (function () {
