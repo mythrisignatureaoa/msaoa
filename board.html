@@ -164,6 +164,13 @@
     tr { border-top:1px solid var(--line); padding:6px 4px; } td { border:none; padding:4px 8px; }
     td.cb { float:right; }
   }
+  .shcard { border:2px solid #E3C47A; }
+  .shgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:18px; margin-top:10px; }
+  .shlab { font-size:12px; font-weight:700; color:#4A5568; letter-spacing:.04em; margin:10px 0 6px; }
+  .shrow { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-bottom:8px; font-size:14px; cursor:pointer; }
+  .shrow input { width:20px; height:20px; margin:1px 0 0; flex:none; }
+  .shrow.off { border-style:dashed; color:#6B7280; cursor:default; }
+  .shmsg { background:#E7F7E1; border:1px solid #BFE3B4; border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.5; white-space:pre-wrap; word-break:break-word; margin-bottom:10px; }
 </style>
 </head>
 <body>
@@ -252,7 +259,7 @@ function gate(msg) {
   document.getElementById('code').onkeydown = function (e) { if (e.key === 'Enter') verify(); };
   document.getElementById('code').oninput = function (e) { var d = e.target.value.replace(/\D/g, '').slice(0, 6); if (d !== e.target.value) e.target.value = d; if (d.length === 6) verify(); };
 }
-function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; DOCS = {}; ED = null; GD = null; GDV = null; LIB = null; ACT = null; RC = null; RCLAST = null; RCF = null; gdStop(); renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
+function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; DOCS = {}; ED = null; GD = null; GDV = null; LIB = null; ACT = null; RC = null; RCLAST = null; RCF = null; SHR = null; SHRDOC = {}; SHRFILES = null; gdStop(); renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
 
 function load() {
   if (!Q) Q = local('msaoa_q');
@@ -1602,6 +1609,7 @@ function renderDocuments() {
   var types = ['Governance', 'Minutes', 'Notices', 'Registers', 'Reports', 'Finance', 'Legal', 'Other'];
   var h = '<div class="panel"><div class="fphead"><div><h2>Documents</h2><div class="small">Every official document in one place. Approved minutes and issued notices appear here automatically; upload anything else (bye-laws, deeds, audit reports, registers).</div></div><div class="acts"><button class="btn pri" id="lbupb">+ Upload document</button></div></div>' +
     (LIBUP ? '<div class="upbox">' + libForm() + '<div class="agrow"><input type="file" id="lb_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg" aria-label="Choose file"><button class="btn pri" id="lbsend">Upload</button><button class="btn" id="lbcancel">Cancel</button></div><p class="small">PDF, Word, Excel, PowerPoint or image, up to 8 MB. “Owners” makes a link anyone can open, so use it only for documents meant for all owners.</p></div>' : '') + '</div>';
+  h += shareCard();
   h += '<div class="panel"><div class="acts">' + seg('lbt', LIBF.type || 'all', [['all', 'All types']].concat(types.map(function (t) { return [t, t]; }))) + '<input id="lbq" type="search" placeholder="Search documents" value="' + esc(LIBF.q) + '" aria-label="Search documents"></div>' +
     (list.length ? '<div class="tw"><table><tr><th>Document</th><th>Type</th><th>Date</th><th>Shared with</th><th></th></tr>' + list.map(function (x) {
       var ed = LIBED === x.id && x.src === 'file';
@@ -1670,6 +1678,80 @@ document.addEventListener('click', function (e) {
 document.addEventListener('input', function (e) {
   if (VIEW !== 'documents' || e.target.id !== 'lbq') return;
   LIBF.q = e.target.value; var pos = e.target.selectionStart; renderDocuments(); var i = document.getElementById('lbq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
+});
+
+// ---------- Share association details (Admins, top of Documents) ----------
+var SHR = null, SHRSEL = { addr: true, bank: true, pan: true, dod: false }, SHRDOC = {}, SHRFILES = null, SHRBUSY = false;
+function shrDocs() {
+  return (LIB && LIB.docs ? LIB.docs : []).filter(function (d) { return d.shared === 'Owners' && d.link && (d.type === 'Legal' || d.type === 'Finance'); });
+}
+function shrMsg() {
+  if (!SHR) return '';
+  var i = SHR.info, b = SHR.bank, L = ['*' + i.name + '*'];
+  if (SHRSEL.addr) L.push(i.address);
+  if (SHRSEL.bank) L.push('', '*Bank account*', 'Account name: ' + b.name, 'Bank: ' + b.bank + ', ' + b.branch, 'A/c no.: ' + b.account, 'IFSC: ' + b.ifsc);
+  if (SHRSEL.pan) L.push('', '*PAN:* ' + i.pan);
+  if (SHRSEL.dod) L.push('', '*Deed of Declaration:* ' + i.dod);
+  var ds = shrDocs().filter(function (d) { return SHRDOC[d.id]; });
+  if (ds.length) { L.push(''); ds.forEach(function (d) { L.push('*' + d.title + ':* ' + d.link); }); }
+  L.push('', 'For queries: ' + i.contact);
+  return L.join('\n');
+}
+function shrItems() {
+  var a = [];
+  if (SHRSEL.addr) a.push('address'); if (SHRSEL.bank) a.push('bank'); if (SHRSEL.pan) a.push('PAN'); if (SHRSEL.dod) a.push('DoD reg.');
+  shrDocs().forEach(function (d) { if (SHRDOC[d.id]) a.push(d.title); });
+  return a.join(', ');
+}
+function shrLog(how) { call({ action: 'assocShare', sub: 'log', items: shrItems(), how: how }).catch(function () {}); }
+function shareCard() {
+  if (!isAdmin()) return '';
+  if (!SHR) {
+    if (!SHRBUSY) { SHRBUSY = true; call({ action: 'assocShare', sub: 'info' }).then(function (r) { SHRBUSY = false; if (r.ok) { SHR = r; if (VIEW === 'documents') renderDocuments(); } }).catch(function () { SHRBUSY = false; }); }
+    return '<div class="panel"><h2>Share association details</h2><p class="small">Loading…</p></div>';
+  }
+  var i = SHR.info, b = SHR.bank;
+  function row(k, t, v) { return '<label class="shrow"><input type="checkbox" data-shsel="' + k + '"' + (SHRSEL[k] ? ' checked' : '') + '><span><b>' + t + '</b><br><span class="small">' + esc(v) + '</span></span></label>'; }
+  var docs = shrDocs();
+  var h = '<div class="panel shcard"><div class="fphead"><div><h2>Share association details <span class="pill p-not">Admin</span></h2><div class="small">Tick what to send. The message updates as you tick.</div></div></div><div class="shgrid"><div>' +
+    '<div class="shlab">DETAILS</div>' + row('addr', 'Association name and address', i.address) + row('bank', 'Bank account', b.bank + ', ' + b.branch + ' · A/c ' + b.account + ' · IFSC ' + b.ifsc) + row('pan', 'PAN', i.pan) + row('dod', 'DoD registration', i.dod) +
+    '<div class="shlab">DOCUMENTS</div>' +
+    (docs.length ? docs.map(function (d) { return '<label class="shrow"><input type="checkbox" data-shdoc="' + esc(d.id) + '"' + (SHRDOC[d.id] ? ' checked' : '') + '><span><b>' + esc(d.title) + '</b><br><span class="small">' + esc(d.note ? d.note + ' · ' : '') + Math.max(1, Math.round(d.size / 1024)) + ' KB</span></span></label>'; }).join('')
+      : '<p class="small">No shareable documents yet. Upload them below with type <b>Legal</b> or <b>Finance</b> and “Shared with: Owners”.</p>') +
+    (docs.some(function (d) { return /registration certificate/i.test(d.title); }) ? '' : '<div class="shrow off"><input type="checkbox" disabled aria-label="Registration certificate (not received yet)"><span><b>Registration certificate</b><br><span class="small">Not received yet. Upload it below (type Legal, shared with Owners) and it will appear here.</span></span></div>') +
+    '</div><div><div class="shlab">MESSAGE PREVIEW</div><div class="shmsg">' + esc(shrMsg()) + '</div><div class="acts">' +
+    '<button class="btn pri" id="shwa">Send on WhatsApp</button><button class="btn" id="shcopy">Copy text</button>' +
+    (navigator.canShare ? '<button class="btn" id="shfiles">' + (SHRFILES ? 'Send ' + SHRFILES.length + ' file' + (SHRFILES.length === 1 ? '' : 's') + ' now' : 'Send files') + '</button>' : '') +
+    '</div><p class="small">WhatsApp gets the documents as links. “Send files” (phone) attaches the ticked documents themselves. Every share is recorded in the Activity log.</p></div></div></div>';
+  return h;
+}
+document.addEventListener('change', function (e) {
+  if (VIEW !== 'documents') return;
+  var t = e.target;
+  if (t.hasAttribute('data-shsel')) { SHRSEL[t.getAttribute('data-shsel')] = t.checked; SHRFILES = null; return renderDocuments(); }
+  if (t.hasAttribute('data-shdoc')) { SHRDOC[t.getAttribute('data-shdoc')] = t.checked; SHRFILES = null; return renderDocuments(); }
+});
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('#shwa,#shcopy,#shfiles');
+  if (!t || VIEW !== 'documents' || !SHR) return;
+  var msg = shrMsg();
+  if (t.id === 'shwa') { window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); shrLog('WhatsApp'); return; }
+  if (t.id === 'shcopy') { copy(msg); shrLog('copied'); return; }
+  if (SHRFILES) {
+    var files = SHRFILES; SHRFILES = null; renderDocuments();
+    if (!navigator.canShare({ files: files })) return toast('This browser cannot attach these files. Use Send on WhatsApp instead.', 4000);
+    navigator.share({ files: files, text: msg }).then(function () { shrLog('files'); }).catch(function () {});
+    return;
+  }
+  var ds = shrDocs().filter(function (d) { return SHRDOC[d.id]; });
+  if (!ds.length) return toast('Tick at least one document to attach');
+  t.disabled = true; t.textContent = 'Preparing…';
+  Promise.all(ds.map(function (d) { return call({ action: 'library', sub: 'open', id: d.id }); })).then(function (rs) {
+    var bad = rs.find(function (r) { return !r.ok; });
+    if (bad) { renderDocuments(); return toast(bad.error || 'Could not get the files', 4000); }
+    SHRFILES = rs.map(function (r) { var bin = atob(r.data), u = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); return new File([u], r.name, { type: r.mime }); });
+    renderDocuments(); toast('Files ready. Tap “Send files now”.', 3000);
+  }).catch(function () { renderDocuments(); toast('Could not reach the form service', 4000); });
 });
 
 // ---------- Activity log (Admins) ----------
@@ -1904,7 +1986,7 @@ document.addEventListener('click', function (e) {
     }).catch(function () { t.disabled = false; toast('Could not reach the form service', 4000); });
   }
 });
-document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; DOCS = {}; if (ED && ED.dirty) edStash(); ED = null; GD = null; GDV = null; LIB = null; ACT = null; RC = null; RCLAST = null; if (SESS) load(); };
+document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; DOCS = {}; if (ED && ED.dirty) edStash(); ED = null; GD = null; GDV = null; LIB = null; ACT = null; RC = null; RCLAST = null; SHR = null; SHRFILES = null; if (SESS) load(); };
 document.getElementById('logout').onclick = function () { logout(); };
 
 (function () {
