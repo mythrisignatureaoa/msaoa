@@ -1011,7 +1011,7 @@ document.addEventListener('change', function (e) {
   else if (t.id === 'fpsel') { FP = t.value; store('msaoa_fp', FP); renderFlat(); }
 });
 // ---------- Meetings (minutes) and Notices ----------
-var DOCS = {}, ED = null, DOCVERS = null, DOCDEL = '';
+var DOCS = {}, ED = null, DOCVERS = null, DOCDEL = '', DOCDISC = '';
 var MTYPES = ['General Body Meeting', 'Emergency General Body Meeting', 'Annual General Body Meeting', 'Special General Body Meeting', 'Board Meeting'];
 var NTYPES = [['gbm', 'GBM notice'], ['circular', 'Circular'], ['reminder', 'Reminder'], ['event', 'Event']];
 var CONTACT = 'For any queries, please write to mythrisignatureaoa@gmail.com or message 74117 64461.';
@@ -1188,7 +1188,7 @@ function renderDocs(kind) {
     var R = DOCS[kind], isM = kind === 'minutes';
     var h = '<div class="panel"><div class="fphead"><div><h2>' + (isM ? 'Meetings' : 'Notices') + '</h2><div class="small">' + (isM ? 'Enter the minutes once; the owners\' copy, Board copy and WhatsApp summary are produced in the MSAOA format.' : 'Build a notice once and get the PDF in the MSAOA format (letterhead, emblem watermark and RERA footer) plus a short WhatsApp version.') + '</div></div>' +
       '<div class="acts">' + (isM ? '<button class="btn" id="dreg">Decisions register</button><button class="btn pri" data-dnew="minutes">+ New minutes</button>' : NTYPES.map(function (t) { return '<button class="btn' + (t[0] === 'gbm' ? ' pri' : '') + '" data-dnew="notice" data-nt="' + t[0] + '">+ ' + t[1] + '</button>'; }).join('')) + '</div></div></div>';
-    if (st) h += '<div class="issbar" data-drestore="' + kind + '">You have unsaved changes to “' + esc(st.title || (st.doc && st.doc.title) || 'a document') + '”. <span class="go">Open them</span></div>';
+    if (st) h += '<div class="issbar">' + (st.doc ? 'You have unsaved changes to “' + esc(st.doc.title) + '”.' : 'You started a new ' + (isM ? 'set of minutes' : 'notice') + ' that was not saved.') + ' <button class="btn" data-drestore="' + kind + '">Open it</button> <button class="btn danger' + (DOCDISC === 'list' ? ' sure' : '') + '" data-ddisc="list">' + (DOCDISC === 'list' ? 'Tap again to discard' : 'Discard') + '</button></div>';
     if (!R.docs.length) h += '<div class="panel"><p class="small">No ' + (isM ? 'minutes' : 'notices') + ' yet.</p></div>';
     else h += '<div class="tw"><table><tr><th>' + (isM ? 'Meeting' : 'Ref. / subject') + '</th><th>Date</th><th>Status</th><th>Version</th><th>Last change</th><th></th></tr>' + R.docs.map(function (d) {
       return '<tr><td><b>' + esc(d.title) + '</b>' + (d.ref ? '<div class="small">' + esc(d.ref) + '</div>' : '') + '</td><td>' + esc(longDate(d.date) || '—') + '</td><td>' + stPill(d.status) + '</td><td>v' + d.version + '</td><td class="small">' + esc(d.updatedBy) + '<br>' + esc(d.updatedAt) + '</td><td><button class="btn" data-dopen="' + esc(d.id) + '">Open</button></td></tr>';
@@ -1222,6 +1222,7 @@ function renderEditor() {
     (isM && doc && st === 'Board review' && !ED.dirty ? '<button class="btn" data-dst="Draft">Back to draft</button>' + (admin ? '<button class="btn pri" data-dst="Approved">Approve</button>' : '') : '') +
     (!isM && doc && st === 'Draft' && admin && !ED.dirty ? '<button class="btn pri" data-dst="Issued">Mark as issued</button>' : '') +
     (doc && lk && admin ? '<button class="btn" data-dst="Draft">Reopen for editing</button>' : '') +
+    (!doc || ED.dirty ? '<button class="btn danger' + (DOCDISC === 'ed' ? ' sure' : '') + '" data-ddisc="ed">' + (DOCDISC === 'ed' ? 'Tap again to ' + (doc ? 'discard changes' : 'discard') : (doc ? 'Discard changes' : 'Discard')) + '</button>' : '') +
     (doc && st === 'Draft' && admin ? '<button class="btn danger' + (DOCDEL ? ' sure' : '') + '" id="ddel">' + (DOCDEL ? 'Tap again to delete' : 'Delete draft') + '</button>' : '') + '</div>' +
     (lk ? '<p class="small">This document is ' + st.toLowerCase() + ' and locked. ' + (admin ? 'Reopen it to make changes.' : 'An Admin can reopen it.') + '</p>' : '') + '</div>';
   var h = bar + (isM ? minutesForm(d) : noticeForm(d));
@@ -1343,11 +1344,18 @@ document.addEventListener('change', function (e) {
   if (t.tagName === 'SELECT' || t.type === 'checkbox' || t.type === 'date' || t.type === 'number') { edField(t); if (/^(m_type|m_present|m_quorum|m_met|rs_result_\d+)$/.test(t.id)) renderEditor(); }
 });
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('[data-dnew],[data-dopen],[data-drestore],#dreg,#dback,#dsave,[data-dst],#ddel,[data-gen],[data-add],[data-rm],[data-mv],[data-ntype],#dcomb,#dvload,[data-vview],[data-vrest]');
+  var t = e.target.closest('[data-dnew],[data-dopen],[data-drestore],[data-ddisc],#dreg,#dback,#dsave,[data-dst],#ddel,[data-gen],[data-add],[data-rm],[data-mv],[data-ntype],#dcomb,#dvload,[data-vview],[data-vrest]');
   if (!t) return;
   var kind = VIEW === 'meetings' ? 'minutes' : 'notice';
   if (t.hasAttribute('data-dnew')) { var k = t.getAttribute('data-dnew'); ED = { kind: k, doc: null, data: k === 'minutes' ? newMinutes() : newNotice(t.getAttribute('data-nt')), dirty: true }; DOCVERS = null; DOCDEL = ''; edStash(); renderEditor(); window.scrollTo(0, 0); return; }
   if (t.hasAttribute('data-dopen')) { var d = DOCS[kind].docs.find(function (x) { return x.id === t.getAttribute('data-dopen'); }); if (d) openDoc(kind, d); return; }
+  if (t.hasAttribute('data-ddisc')) {
+    var where = t.getAttribute('data-ddisc');
+    if (DOCDISC !== where) { DOCDISC = where; if (where === 'ed') renderEditor(); else renderDocs(kind); setTimeout(function () { if (DOCDISC === where) { DOCDISC = ''; if (where === 'ed' && ED) renderEditor(); else if (where === 'list' && !ED) renderDocs(kind); } }, 4000); return; }
+    DOCDISC = ''; edClear(kind);
+    if (where === 'ed' && ED && ED.doc) { var saved = (DOCS[kind] && DOCS[kind].docs.find(function (x) { return x.id === ED.doc.id; })) || ED.doc; openDoc(kind, saved); toast('Changes discarded'); return; }
+    ED = null; toast('Discarded'); renderDocs(kind); return;
+  }
   if (t.hasAttribute('data-drestore')) { var st = local('msaoa_ed_' + kind); if (st) { ED = st; DOCVERS = null; renderEditor(); } return; }
   if (t.id === 'dreg') return decisionsRegister();
   if (t.id === 'dback') { if (ED && ED.dirty) edStash(); ED = null; renderDocs(kind); docsFetch(kind, true).then(function () { if (!ED && VIEW === (kind === 'minutes' ? 'meetings' : 'notices')) renderDocs(kind); }).catch(function () {}); return; }
