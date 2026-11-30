@@ -148,6 +148,15 @@
   .upbox { border:1px dashed var(--line); border-radius:10px; padding:12px; margin-top:12px; background:#fcfbf8; }
   .ok { color:var(--green); font-weight:600; } .no { color:var(--red); font-weight:600; }
   @media (max-width:760px) { .tabs { flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; } .tabs .tab { flex:0 0 auto; } }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin-top:12px; }
+  .kpis div { background:#fbf6ea; border:1px solid var(--line); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:2px; }
+  .kpis b { font-size:22px; color:var(--navy); } .kpis span { font-size:12px; color:var(--muted); }
+  .rcgrid { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:14px; align-items:start; }
+  @media (max-width:860px) { .rcgrid { grid-template-columns:1fr; } }
+  .rcgrid .seg { margin-bottom:10px; }
+  .rcpv { border:1px dashed #c49a3a; border-radius:10px; padding:12px 14px; background:#fffdf8; line-height:1.6; }
+  .okbox { border-left:5px solid #1d6b3a; } .okbox .acts { margin-top:8px; }
+  tr.rcx td { color:var(--muted); } tr.rcx td b { text-decoration:line-through; }
   @media (min-width:761px) { .qpanel { align-items:center; } .qbox { border-radius:14px; } }
   @media (max-width:760px) {
     thead { display:none; } table, tbody, tr, td { display:block; width:100%; }
@@ -242,7 +251,7 @@ function gate(msg) {
   document.getElementById('code').onkeydown = function (e) { if (e.key === 'Enter') verify(); };
   document.getElementById('code').oninput = function (e) { var d = e.target.value.replace(/\D/g, '').slice(0, 6); if (d !== e.target.value) e.target.value = d; if (d.length === 6) verify(); };
 }
-function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; DOCS = {}; ED = null; GD = null; GDV = null; LIB = null; ACT = null; gdStop(); renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
+function logout(msg) { if (SESS) post({ action: 'logout', s: SESS }).catch(function () {}); SESS = ''; store('msaoa_s', null); DATA = null; MEM = null; MEDIT = null; DIR = null; GDATA = null; SHOWNUM = false; DOCS = {}; ED = null; GD = null; GDV = null; LIB = null; ACT = null; RC = null; RCLAST = null; RCF = null; gdStop(); renderTabs(); var qp = document.getElementById('qpanel'); if (qp) qp.remove(); document.getElementById('upd').textContent = ''; gate(msg); }
 
 function load() {
   if (!Q) Q = local('msaoa_q');
@@ -552,7 +561,7 @@ document.addEventListener('input', function (e) {
 var VIEW = store('msaoa_view') || 'forms', MEM = null, MEDIT = null, MRM = '';
 function isAdmin() { return !!(DATA && DATA.me && /^admin$/i.test(DATA.me.role)); }
 function tabsHtml() {
-  var t = [['forms', 'Owner forms'], ['search', 'Search'], ['flat', 'Flats'], ['meetings', 'Meetings'], ['notices', 'Notices'], ['gbm', 'GBM register'], ['gbmday', 'GBM day'], ['occupancy', 'Occupancy'], ['documents', 'Documents']];
+  var t = [['forms', 'Owner forms'], ['search', 'Search'], ['flat', 'Flats'], ['meetings', 'Meetings'], ['notices', 'Notices'], ['gbm', 'GBM register'], ['gbmday', 'GBM day'], ['occupancy', 'Occupancy'], ['documents', 'Documents'], ['receipts', 'Receipts']];
   if (isAdmin()) { t.push(['members', 'Board members']); t.push(['activity', 'Activity log']); }
   return t.map(function (x) { return '<button class="tab' + (VIEW === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' + esc(x[1]) + (x[0] === 'members' || x[0] === 'activity' ? '<span class="adm">Admin</span>' : '') + '</button>'; }).join('');
 }
@@ -571,6 +580,7 @@ function show() {
   if (VIEW === 'occupancy') return renderOccupancy();
   if (VIEW === 'documents') return renderDocuments();
   if (VIEW === 'activity') return renderActivity();
+  if (VIEW === 'receipts') return renderReceipts();
   render();
 }
 function setView(v) { VIEW = v; store('msaoa_view', v); MEDIT = null; MRM = ''; show(); }
@@ -1718,7 +1728,168 @@ document.addEventListener('input', function (e) {
   if (VIEW !== 'activity' || e.target.id !== 'actq') return;
   ACTF.q = e.target.value; var pos = e.target.selectionStart; renderActivity(); var i = document.getElementById('actq'); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
 });
-document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; DOCS = {}; if (ED && ED.dirty) edStash(); ED = null; GD = null; GDV = null; LIB = null; ACT = null; if (SESS) load(); };
+// ---------- Receipts ----------
+var RC = null, RCF = null, RCFIL = { cat: '', month: '' }, RCX = '', RCLAST = null, RCBUSY = false;
+function rcFetch(force) {
+  if (RC && !force) return Promise.resolve(RC);
+  return call({ action: 'receipts' }).then(function (r) { if (!r.ok) throw new Error(r.error || 'Could not load receipts'); RC = r; return r; });
+}
+function rcNew() { var s = (RC.signers || []).find(function (m) { return m.designation === 'Treasurer'; }) || (RC.signers || [])[0] || {}; return { payer: 'flat', flat: '', name: '', category: '', other: '', towards: '', amount: '', paid_on: today(), mode: 'UPI', ref: '', signer: s.designation || '' }; }
+function inr(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
+function inr2(n) { return Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function words(n) {
+  var o = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  var t = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  var two = function (x) { return x < 20 ? o[x] : t[Math.floor(x / 10)] + (x % 10 ? ' ' + o[x % 10] : ''); };
+  var three = function (x) { return (x >= 100 ? o[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : ''); };
+  var r = Math.floor(n), p = Math.round((n - r) * 100), parts = [];
+  var cr = Math.floor(r / 10000000), lk = Math.floor(r / 100000) % 100, th = Math.floor(r / 1000) % 100, rest = r % 1000;
+  if (cr) parts.push(three(cr) + ' Crore'); if (lk) parts.push(two(lk) + ' Lakh'); if (th) parts.push(two(th) + ' Thousand'); if (rest) parts.push(three(rest));
+  return 'Rupees ' + (parts.length ? parts.join(' ') : 'Zero') + (p ? ' and ' + two(p) + ' Paise' : '') + ' only';
+}
+function fy(d) { var y = Number(String(d).slice(0, 4)), m = Number(String(d).slice(5, 7)); var s = m >= 4 ? y : y - 1; return s + '-' + String(s + 1).slice(-2); }
+function monthName(k) { return /^\d{4}-\d{2}$/.test(k) ? new Date(k + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : k; }
+function rcCatText(r) { return r.category === 'Other income' && r.other ? 'Other income – ' + r.other : r.category; }
+function rcFrom(r) { return r.name + (r.flat ? ', Flat ' + r.flat : ''); }
+function receiptHtml(r, logo) {
+  var cancelled = r.status === 'Cancelled';
+  var css = '@page{size:A5 landscape;margin:0}html,body{margin:0}body{font-family:Arial,Helvetica,sans-serif;color:#222;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.rc{width:210mm;height:148mm;box-sizing:border-box;padding:9mm 11mm 6mm;position:relative;overflow:hidden;background:#fff}' +
+    '.wm{position:absolute;left:50%;top:52%;width:70mm;height:70mm;margin:-35mm 0 0 -35mm;opacity:.07}.hd{display:flex;align-items:center;gap:12px;border-bottom:3px solid #c49a3a;padding-bottom:7px}' +
+    '.hd img{width:52px;height:52px}.hd b{font-size:16px;color:#1f2a44}.hd div div{font-size:10.5px;color:#555}.row{display:flex;justify-content:space-between;align-items:center;margin:12px 0 8px}' +
+    '.tag{background:#1f2a44;color:#fff;font-weight:700;letter-spacing:2px;padding:5px 15px;border-radius:4px}.no{text-align:right;font-size:12.5px;line-height:1.5}.no b{color:#1f2a44}' +
+    '.body{font-size:14.5px;line-height:2}.body b{border-bottom:1px dotted #999;color:#1f2a44}table{border-collapse:collapse;margin-top:8px;font-size:12.5px;width:64%}' +
+    'td{border:1px solid #e3ddcf;padding:5px 8px;vertical-align:top}td.k{background:#fbf6ea;font-weight:700;width:34%}.amt{position:absolute;left:11mm;bottom:19mm;border:2px solid #1f2a44;border-radius:6px;padding:7px 16px;font-size:22px;font-weight:700;color:#1f2a44}' +
+    '.sig{position:absolute;right:11mm;bottom:15mm;width:62mm;text-align:center;font-size:11.5px;border-top:1px solid #333;padding-top:4px;line-height:1.45}' +
+    '.ft{position:absolute;left:11mm;right:11mm;bottom:5mm;border-top:1px solid #e3ddcf;padding-top:3px;font-size:9.5px;color:#777;text-align:center}' +
+    '.void{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%) rotate(-18deg);border:5px solid #b42318;color:#b42318;font-size:44px;font-weight:800;padding:6px 22px;border-radius:10px;opacity:.75;letter-spacing:4px;text-align:center}.void small{display:block;font-size:12px;letter-spacing:0;font-weight:700}' +
+    '@media screen{body{background:#eee;padding:16px}.rc{margin:0 auto;box-shadow:0 2px 10px rgba(0,0,0,.15)}}';
+  var pay = r.mode + ', ' + longDate(r.paid_on) + (r.ref ? ' · ' + (/^(utr|ref|chq|cheque)/i.test(r.ref) ? '' : r.mode === 'Cheque' ? 'Cheque no. ' : r.mode === 'UPI' ? 'UTR ' : 'Ref. ') + r.ref : '');
+  var sg = String(r.signer || '').split(', ');
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(r.no.replace(/\//g, '_')) + '</title><style>' + css + '</style></head><body><div class="rc">' +
+    '<img class="wm" src="' + logo + '" alt=""><div class="hd"><img src="' + logo + '" alt=""><div><b>Mythri Signature Apartment Owners\' Association</b><div>Sy. No. 55/2, Halanayakanahalli, off Sarjapur Road, Bengaluru 560035 · mythrisignatureaoa@gmail.com · 74117 64461</div></div></div>' +
+    '<div class="row"><div class="tag">RECEIPT</div><div class="no">No. <b>' + esc(r.no) + '</b><br>Date: <b>' + esc(longDate(r.issued_on)) + '</b></div></div>' +
+    '<div class="body">Received with thanks from <b>' + esc(rcFrom(r)) + '</b><br>the sum of <b>' + esc(words(r.amount)) + '</b><br>towards <b>' + esc(r.towards || rcCatText(r)) + '</b></div>' +
+    '<table><tr><td class="k">Category</td><td>' + esc(rcCatText(r)) + '</td></tr><tr><td class="k">Payment</td><td>' + esc(pay) + '</td></tr></table>' +
+    '<div class="amt">₹ ' + inr2(r.amount) + '</div><div class="sig">For Mythri Signature AOA<br><b>' + esc(sg[0] || '') + '</b>' + (sg[1] ? ', ' + esc(sg.slice(1).join(', ')) : '') + '</div>' +
+    (cancelled ? '<div class="void">CANCELLED<small>' + esc(r.cancel_reason) + '</small></div>' : '') +
+    '<div class="ft">Computer-generated receipt · RERA PRM/KA/RERA/1251/446/PR/191022/005342 · Ref. ' + esc(r.no) + '</div></div></body></html>';
+}
+function rcWa(r) { return 'Dear ' + r.name.replace(/ \(tenant\)$/, '') + ',\n\nThe Mythri Signature Apartment Owners\' Association acknowledges with thanks the receipt of ' + inr(r.amount) + ' (' + r.mode + (r.ref ? ', ' + r.ref : '') + ') on ' + longDate(r.paid_on) + ' towards ' + (r.towards || rcCatText(r)) + '.\n\nReceipt no. ' + r.no + '. The receipt PDF is attached.\n\n– Board of Managers, MSAOA'; }
+function rcMob(r) { var f = r.flat && RC.flats.find(function (x) { return x.flat === r.flat; }); return f ? f.mob : ''; }
+function renderReceipts() {
+  if (!RC) { app.innerHTML = '<div class="panel"><p class="small">Loading receipts…</p></div>'; rcFetch().then(renderReceipts).catch(function (e) { if (e && e.message === 'auth') return; app.innerHTML = '<div class="panel"><p>' + esc(e.message || 'Could not reach the form service') + '</p><button class="btn" data-view="receipts">Try again</button></div>'; }); return; }
+  if (!RCF) RCF = local('msaoa_rcf') || rcNew();
+  var R = RC.receipts, now = today(), mk = now.slice(0, 7), f = RCF, iss = R.filter(function (r) { return r.status === 'Issued'; });
+  var mon = iss.filter(function (r) { return r.month === mk; }), yr = iss.filter(function (r) { return fy(r.issued_on) === fy(now); });
+  var sum = function (a) { return a.reduce(function (s, r) { return s + r.amount; }, 0); };
+  var h = '<div class="panel"><div class="fphead"><div><h2>Receipts</h2><div class="small">Issue an official receipt for money the Association receives outside the maintenance bills (maintenance, late-payment charges and the corpus fund are receipted through NoBrokerHood).</div></div>' +
+    '<div class="acts"><button class="btn" id="rccsv">Download register (Excel)</button></div></div>' +
+    '<div class="kpis"><div><b>' + inr(sum(mon)) + '</b><span>received in ' + esc(monthName(mk)) + ' · ' + mon.length + ' receipt' + (mon.length === 1 ? '' : 's') + '</span></div><div><b>' + inr(sum(yr)) + '</b><span>received in ' + fy(now) + ' (from 1 April)</span></div>' +
+    '<div><b>' + R.filter(function (r) { return r.status === 'Cancelled'; }).length + '</b><span>cancelled (numbers are never reused)</span></div></div></div>';
+  if (RCLAST) {
+    var L = RCLAST, mb = rcMob(L);
+    h += '<div class="panel okbox"><b>Receipt ' + esc(L.no) + ' issued</b> · ' + inr(L.amount) + ' from ' + esc(rcFrom(L)) + '<div class="acts"><button class="btn pri" data-rcpdf="' + esc(L.no) + '">Create PDF</button>' +
+      (mb ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + waNum(mb) + '?text=' + encodeURIComponent(rcWa(L)) + '">WhatsApp owner</a>' : '') + '<button class="btn" data-rcwa="' + esc(L.no) + '">Copy WhatsApp text</button><button class="btn" id="rcdone">Done</button></div></div>';
+  }
+  var fl = f.flat && RC.flats.find(function (x) { return x.flat === f.flat; });
+  h += '<div class="rcgrid"><div class="panel"><h2>New receipt</h2>' +
+    '<div class="seg" role="group"><button class="' + (f.payer === 'flat' ? 'on' : '') + '" data-rcpayer="flat" aria-pressed="' + (f.payer === 'flat') + '">From a flat</button><button class="' + (f.payer === 'other' ? 'on' : '') + '" data-rcpayer="other" aria-pressed="' + (f.payer === 'other') + '">Not a flat (vendor, advertiser…)</button></div>' +
+    '<div class="mgrid">' + (f.payer === 'flat' ? '<label>Flat<select id="rc_flat"><option value="">Choose…</option>' + RC.flats.map(function (x) { return '<option' + (x.flat === f.flat ? ' selected' : '') + '>' + x.flat + '</option>'; }).join('') + '</select></label>' : '') +
+    '<label>Received from<input id="rc_name" value="' + esc(f.name) + '" placeholder="' + (f.payer === 'flat' ? 'Owner or resident name' : 'Company or person') + '"' + (fl && fl.names.length ? ' list="rcnames"' : '') + '>' + (fl && fl.names.length ? '<datalist id="rcnames">' + fl.names.map(function (n) { return '<option value="' + esc(n.replace(/ \(tenant\)$/, '')) + '">'; }).join('') + '</datalist>' : '') + '</label>' +
+    '<label>Category<select id="rc_category"><option value="">Choose…</option>' + RC.cats.map(function (c) { return '<option' + (c === f.category ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
+    (f.category === 'Other income' ? '<label>Describe the income<input id="rc_other" value="' + esc(f.other) + '" placeholder="e.g. Scrap sale, sponsorship"></label>' : '') +
+    '<label>Amount (₹)<input id="rc_amount" inputmode="decimal" value="' + esc(f.amount) + '" placeholder="0"></label>' +
+    '<label>Date paid<input id="rc_paid_on" type="date" value="' + esc(f.paid_on) + '" max="' + now + '"></label>' +
+    '<label>Payment mode<select id="rc_mode">' + RC.modes.map(function (m) { return '<option' + (m === f.mode ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select></label>' +
+    (f.mode === 'Cash' ? '' : '<label>' + (f.mode === 'Cheque' ? 'Cheque number' : 'UTR / transaction reference') + '<input id="rc_ref" value="' + esc(f.ref) + '"></label>') +
+    '<label>Signed by<select id="rc_signer">' + (RC.signers || []).map(function (m) { return '<option value="' + esc(m.designation) + '"' + (m.designation === f.signer ? ' selected' : '') + '>' + esc(m.designation + ' · ' + m.name) + '</option>'; }).join('') + '</select></label></div>' +
+    '<div class="mgrid one"><label>Towards (what it is for)<input id="rc_towards" value="' + esc(f.towards) + '" placeholder="e.g. Diwali event 2026 – family pass; Transfer fee on sale of flat"></label></div>' +
+    '<p class="small">The receipt number (MSAOA/RCPT/' + mk + '/…), date and amount in words are added automatically. No GST is shown, as MSAOA is not GST-registered.</p>' +
+    '<div class="acts"><button class="btn pri" id="rcissue"' + (RCBUSY ? ' disabled' : '') + '>' + (RCBUSY ? 'Issuing…' : 'Issue receipt') + '</button><button class="btn" id="rcclear">Clear</button></div></div>' +
+    '<div class="panel"><h2>Preview</h2><div id="rcprev">' + rcPreview() + '</div></div></div>';
+  var months = []; R.forEach(function (r) { if (months.indexOf(r.month) < 0) months.push(r.month); });
+  var list = R.filter(function (r) { return (!RCFIL.cat || r.category === RCFIL.cat) && (!RCFIL.month || r.month === RCFIL.month); });
+  h += '<div class="panel"><div class="fphead"><h2>Receipt register</h2><div class="acts"><select id="rcf_month" aria-label="Month"><option value="">All months</option>' + months.map(function (m) { return '<option value="' + m + '"' + (m === RCFIL.month ? ' selected' : '') + '>' + esc(monthName(m)) + '</option>'; }).join('') + '</select>' +
+    '<select id="rcf_cat" aria-label="Category"><option value="">All categories</option>' + RC.cats.map(function (c) { return '<option' + (c === RCFIL.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div></div>' +
+    (list.length ? '<div class="tw"><table><tr><th>No.</th><th>Date</th><th>Received from</th><th>Category</th><th>Amount</th><th>Mode</th><th>Status</th><th></th></tr>' + list.map(function (r) {
+      var c = r.status === 'Cancelled', mb = rcMob(r);
+      return '<tr' + (c ? ' class="rcx"' : '') + '><td><b>' + esc(r.no.replace('MSAOA/RCPT/', '')) + '</b></td><td>' + esc(longDate(r.issued_on)) + '</td><td>' + esc(rcFrom(r)) + '</td><td>' + esc(rcCatText(r)) + (r.towards ? '<div class="small">' + esc(r.towards) + '</div>' : '') + '</td><td><b>' + inr(r.amount) + '</b></td><td>' + esc(r.mode) + (r.ref ? '<div class="small">' + esc(r.ref) + '</div>' : '') + '</td>' +
+        '<td>' + (c ? '<span class="pill p-lock">Cancelled</span><div class="small">' + esc(r.cancel_reason) + ' · ' + esc(r.cancelled_by) + '</div>' : '<span class="pill p-sub">Issued</span>') + '</td>' +
+        '<td><div class="acts"><button class="btn" data-rcpdf="' + esc(r.no) + '">PDF</button>' + (!c && mb ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + waNum(mb) + '?text=' + encodeURIComponent(rcWa(r)) + '">WhatsApp</a>' : '') +
+        (!c && RC.admin ? (RCX === r.no ? '</div><div class="agrow"><input id="rcx_reason" placeholder="Reason for cancelling"><button class="btn danger" data-rcxgo="' + esc(r.no) + '">Cancel receipt</button><button class="btn" data-rcxno="1">Keep</button>' : '<button class="btn danger" data-rcx="' + esc(r.no) + '">Cancel…</button>') : '') + '</div></td></tr>';
+    }).join('') + '</table></div>' : '<p class="small">No receipts' + (RCFIL.cat || RCFIL.month ? ' for this filter' : ' yet') + '.</p>') +
+    '<p class="small">A wrong receipt is never deleted. An Admin cancels it with a reason; it stays here marked Cancelled and a new one is issued, so the numbering stays unbroken for the audit.</p></div>';
+  app.innerHTML = h;
+}
+function rcPreview() {
+  var f = RCF, amt = Number(f.amount) || 0, s = (RC.signers || []).find(function (m) { return m.designation === f.signer; }) || {};
+  var cat = f.category === 'Other income' && f.other ? 'Other income – ' + f.other : f.category;
+  return '<div class="rcpv"><div class="small">MSAOA/RCPT/' + today().slice(0, 7) + '/next · ' + esc(longDate(today())) + '</div><p>Received with thanks from <b>' + esc(f.name || '…') + (f.flat && f.payer === 'flat' ? ' (Flat ' + esc(f.flat) + ')' : '') + '</b> the sum of <b>' + (amt ? inr(amt) + ' (' + esc(words(amt)) + ')' : '…') + '</b> by ' + esc(f.mode) + (f.ref && f.mode !== 'Cash' ? ', ref. ' + esc(f.ref) : '') + ', towards <b>' + esc(f.towards || cat || '…') + '</b>.</p>' +
+    '<div class="small">For MSAOA · ' + esc(s.name ? s.name + ', ' + s.designation : '') + '</div></div>';
+}
+function rcRead(t) {
+  var m = /^rc_(\w+)$/.exec(t.id || ''); if (!m || !RCF) return false;
+  RCF[m[1]] = t.value;
+  if (m[1] === 'flat') { var fl = RC.flats.find(function (x) { return x.flat === t.value; }); if (fl && fl.names.length) RCF.name = fl.names[0].replace(/ \(tenant\)$/, ''); }
+  local('msaoa_rcf', RCF); return m[1];
+}
+function rcByNo(no) { return RC.receipts.find(function (r) { return r.no === no; }) || (RCLAST && RCLAST.no === no ? RCLAST : null); }
+function rcIssue(confirmDup) {
+  var f = RCF, amt = Number(String(f.amount).replace(/,/g, ''));
+  if (f.payer === 'flat' && !f.flat) return toast('Choose the flat');
+  if (!f.name.trim()) return toast('Enter who paid');
+  if (!f.category) return toast('Choose the category');
+  if (f.category === 'Other income' && !f.other.trim()) return toast('Describe the other income');
+  if (!(amt > 0)) return toast('Enter the amount');
+  if (f.mode !== 'Cash' && !f.ref.trim()) return toast('Enter the transaction or cheque number');
+  RCBUSY = true; renderReceipts();
+  call({ action: 'receiptIssue', name: f.name, flat: f.payer === 'flat' ? f.flat : '', category: f.category, other: f.other, towards: f.towards, amount: amt, paid_on: f.paid_on, mode: f.mode, ref: f.mode === 'Cash' ? '' : f.ref, signer: f.signer, confirmDup: !!confirmDup }).then(function (r) {
+    RCBUSY = false;
+    if (!r.ok) { renderReceipts(); if (r.duplicate) { RCDUP = true; toast(r.error + ' Tap Issue receipt again to confirm.', 7000); } else toast(r.error || 'Could not issue', 6000); return; }
+    RCDUP = false; RCLAST = r.receipt; RC.receipts.unshift(r.receipt); var keep = { signer: f.signer, mode: f.mode, payer: f.payer }; RCF = Object.assign(rcNew(), keep); store('msaoa_rcf', null);
+    renderReceipts(); window.scrollTo(0, 0); toast('Receipt ' + r.receipt.no + ' issued');
+  }).catch(function (e) { RCBUSY = false; renderReceipts(); if (!e || e.message !== 'auth') toast('Could not reach the form service. Nothing was issued; please try again.', 5000); });
+}
+var RCDUP = false;
+function rcCsv() {
+  var rows = [['Receipt no.', 'Issued on', 'Date paid', 'Flat', 'Received from', 'Category', 'Details', 'Towards', 'Amount (Rs)', 'Mode', 'Reference', 'Signed by', 'Status', 'Cancel reason', 'Cancelled by', 'Issued by']];
+  RC.receipts.filter(function (r) { return (!RCFIL.cat || r.category === RCFIL.cat) && (!RCFIL.month || r.month === RCFIL.month); }).slice().reverse().forEach(function (r) {
+    rows.push([r.no, r.issued_on, r.paid_on, r.flat, r.name, r.category, r.other, r.towards, r.amount, r.mode, r.ref, r.signer, r.status, r.cancel_reason, r.cancelled_by, r.issued_by]);
+  });
+  var csv = '﻿' + rows.map(function (r) { return r.map(function (c) { c = String(c == null ? '' : c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(','); }).join('\r\n');
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'MSAOA_Receipts' + (RCFIL.month ? '_' + RCFIL.month : '') + '.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+document.addEventListener('input', function (e) { if (VIEW === 'receipts' && rcRead(e.target)) { var p = document.getElementById('rcprev'); if (p) p.innerHTML = rcPreview(); } });
+document.addEventListener('change', function (e) {
+  if (VIEW !== 'receipts') return;
+  var t = e.target, k = rcRead(t);
+  if (k === 'flat' || k === 'category' || k === 'mode') { RCDUP = false; renderReceipts(); return; }
+  if (t.id === 'rcf_month' || t.id === 'rcf_cat') { RCFIL[t.id === 'rcf_month' ? 'month' : 'cat'] = t.value; renderReceipts(); }
+});
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-rcpayer],#rcissue,#rcclear,#rcdone,#rccsv,[data-rcpdf],[data-rcwa],[data-rcx],[data-rcxno],[data-rcxgo]');
+  if (!t || VIEW !== 'receipts') return;
+  if (t.hasAttribute('data-rcpayer')) { RCF.payer = t.getAttribute('data-rcpayer'); if (RCF.payer === 'other') RCF.flat = ''; local('msaoa_rcf', RCF); return renderReceipts(); }
+  if (t.id === 'rcissue') return rcIssue(RCDUP);
+  if (t.id === 'rcclear') { RCF = rcNew(); RCDUP = false; store('msaoa_rcf', null); return renderReceipts(); }
+  if (t.id === 'rcdone') { RCLAST = null; return renderReceipts(); }
+  if (t.id === 'rccsv') return rcCsv();
+  if (t.hasAttribute('data-rcpdf')) { var r = rcByNo(t.getAttribute('data-rcpdf')); if (r) printDoc(receiptHtml(r, RC.logo)); return; }
+  if (t.hasAttribute('data-rcwa')) { var r2 = rcByNo(t.getAttribute('data-rcwa')); if (r2) copy(rcWa(r2)); return; }
+  if (t.hasAttribute('data-rcx')) { RCX = t.getAttribute('data-rcx'); renderReceipts(); var i = document.getElementById('rcx_reason'); if (i) i.focus(); return; }
+  if (t.hasAttribute('data-rcxno')) { RCX = ''; return renderReceipts(); }
+  if (t.hasAttribute('data-rcxgo')) {
+    var no = t.getAttribute('data-rcxgo'), reason = (document.getElementById('rcx_reason') || {}).value || '';
+    if (reason.trim().length < 4) return toast('Give a reason for cancelling');
+    t.disabled = true;
+    call({ action: 'receiptCancel', no: no, reason: reason }).then(function (r) {
+      if (!r.ok) { t.disabled = false; return toast(r.error || 'Could not cancel', 5000); }
+      var i = RC.receipts.findIndex(function (x) { return x.no === no; }); if (i >= 0) RC.receipts[i] = r.receipt; RCX = ''; toast('Receipt ' + no + ' cancelled'); renderReceipts();
+    }).catch(function () { t.disabled = false; toast('Could not reach the form service', 4000); });
+  }
+});
+document.getElementById('reload').onclick = function () { GDATA = null; DIR = null; DOCS = {}; if (ED && ED.dirty) edStash(); ED = null; GD = null; GDV = null; LIB = null; ACT = null; RC = null; RCLAST = null; if (SESS) load(); };
 document.getElementById('logout').onclick = function () { logout(); };
 
 (function () {
